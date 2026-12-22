@@ -81,11 +81,11 @@ public static class Blake2B
 
         if (input.Length <= Blake3.LimitPreemptive)
         {
-            LibsodiumInterops.crypto_generichash_blake2b_short(output, Hash256Size, input, (ulong)input.Length, IntPtr.Zero, 0);
+            LibsodiumInterops.crypto_generichash_blake2b_short(output, Hash256Size, input, (ulong)input.Length, nint.Zero, 0);
         }
         else
         {
-            LibsodiumInterops.crypto_generichash_blake2b(output, Hash256Size, input, (ulong)input.Length, IntPtr.Zero, 0);
+            LibsodiumInterops.crypto_generichash_blake2b(output, Hash256Size, input, (ulong)input.Length, nint.Zero, 0);
         }
     }
 
@@ -116,11 +116,11 @@ public static class Blake2B
 
         if (input.Length <= Blake3.LimitPreemptive)
         {
-            LibsodiumInterops.crypto_generichash_blake2b_short(output, Hash512Size, input, (ulong)input.Length, IntPtr.Zero, 0);
+            LibsodiumInterops.crypto_generichash_blake2b_short(output, Hash512Size, input, (ulong)input.Length, nint.Zero, 0);
         }
         else
         {
-            LibsodiumInterops.crypto_generichash_blake2b(output, Hash512Size, input, (ulong)input.Length, IntPtr.Zero, 0);
+            LibsodiumInterops.crypto_generichash_blake2b(output, Hash512Size, input, (ulong)input.Length, nint.Zero, 0);
         }
     }
 }

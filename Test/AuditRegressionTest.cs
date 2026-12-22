@@ -442,9 +442,9 @@ public class AuditRegressionTest
     }
 
     private static bool TryDecrypt(int variant, Span<byte> plaintext, ReadOnlySpan<byte> ciphertext, ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> key, int tagSize)
-        => variant == 128 ?
-        Aegis128L.TryDecrypt(plaintext, ciphertext, nonce, key, default, tagSize) :
-        Aegis256.TryDecrypt(plaintext, ciphertext, nonce, key, default, tagSize);
+        => variant == 128
+            ? Aegis128L.TryDecrypt(plaintext, ciphertext, nonce, key, default, tagSize)
+            : Aegis256.TryDecrypt(plaintext, ciphertext, nonce, key, default, tagSize);
 
     private static IHash CreateHash(string name) => name switch
     {

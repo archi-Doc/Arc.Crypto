@@ -106,7 +106,7 @@ public static class Aegis256Helper
             throw new ArgumentOutOfRangeException(nameof(key));
         }
 
-        LibsodiumInterops.crypto_aead_aegis256_encrypt(cipher, out cipherLength, message, (ulong)message.Length, IntPtr.Zero, 0, IntPtr.Zero, nonce, key);
+        LibsodiumInterops.crypto_aead_aegis256_encrypt(cipher, out cipherLength, message, (ulong)message.Length, nint.Zero, 0, nint.Zero, nonce, key);
     }
 
     public static void Decrypt(ReadOnlySpan<byte> cipher, ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> key, Span<byte> message, out ulong messageLength)
@@ -121,6 +121,6 @@ public static class Aegis256Helper
             throw new ArgumentOutOfRangeException(nameof(key));
         }
 
-        LibsodiumInterops.crypto_aead_aegis256_decrypt(message, out messageLength, IntPtr.Zero, cipher, (ulong)cipher.Length, IntPtr.Zero, 0, nonce, key);
+        LibsodiumInterops.crypto_aead_aegis256_decrypt(message, out messageLength, nint.Zero, cipher, (ulong)cipher.Length, nint.Zero, 0, nonce, key);
     }
 }

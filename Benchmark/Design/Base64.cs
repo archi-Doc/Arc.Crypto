@@ -198,9 +198,9 @@ internal static unsafe class Base64
         char[]? pooledName = null;
         var length = GetBase64EncodeLength(bytes.Length);
 
-        Span<char> span = length <= (StackallocThreshold / 2) ?
-            stackalloc char[length] :
-            (pooledName = ArrayPool<char>.Shared.Rent(length));
+        Span<char> span = length <= (StackallocThreshold / 2)
+            ? stackalloc char[length]
+            : (pooledName = ArrayPool<char>.Shared.Rent(length));
 
         FromByteArrayToChars(bytes, span, out var written);
 
@@ -228,9 +228,9 @@ internal static unsafe class Base64
         byte[]? pooledName = null;
         var length = GetBase64EncodeLength(bytes.Length);
 
-        Span<byte> span = length <= StackallocThreshold ?
-            stackalloc byte[length] :
-            (pooledName = ArrayPool<byte>.Shared.Rent(length));
+        Span<byte> span = length <= StackallocThreshold
+            ? stackalloc byte[length]
+            : (pooledName = ArrayPool<byte>.Shared.Rent(length));
 
         FromByteArrayToUtf8(bytes, span, out var written);
         var result = span.Slice(0, written).ToArray();
@@ -254,9 +254,9 @@ internal static unsafe class Base64
         byte[]? result = null;
         var length = GetMaxBase64DecodeLength(utf8.Length);
 
-        Span<byte> span = length <= StackallocThreshold ?
-            stackalloc byte[length] :
-            (pooledName = ArrayPool<byte>.Shared.Rent(length));
+        Span<byte> span = length <= StackallocThreshold
+            ? stackalloc byte[length]
+            : (pooledName = ArrayPool<byte>.Shared.Rent(length));
 
         if (FromUtf8ToByteArray(utf8, span, out var written))
         { // Success.
@@ -282,9 +282,9 @@ internal static unsafe class Base64
         byte[]? result = null;
         var length = GetMaxBase64DecodeLength(utf16.Length);
 
-        Span<byte> span = length <= StackallocThreshold ?
-            stackalloc byte[length] :
-            (pooledName = ArrayPool<byte>.Shared.Rent(length));
+        Span<byte> span = length <= StackallocThreshold
+            ? stackalloc byte[length]
+            : (pooledName = ArrayPool<byte>.Shared.Rent(length));
 
         if (FromCharsToByteArray(utf16, span, out var written))
         { // Success.

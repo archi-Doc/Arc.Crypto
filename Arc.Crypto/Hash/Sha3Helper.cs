@@ -159,17 +159,6 @@ public static class Sha3Helper
 /// </summary>
 internal unsafe ref struct KeccakSpongeStruct
 {
-    internal const int StateLength = 25;
-    private static readonly ulong[] RoundConstants = new ulong[]
-    {
-            0x0000000000000001, 0x0000000000008082, 0x800000000000808A, 0x8000000080008000,
-            0x000000000000808B, 0x0000000080000001, 0x8000000080008081, 0x8000000000008009,
-            0x000000000000008A, 0x0000000000000088, 0x0000000080008009, 0x000000008000000A,
-            0x000000008000808B, 0x800000000000008B, 0x8000000000008089, 0x8000000000008003,
-            0x8000000000008002, 0x8000000000000080, 0x000000000000800A, 0x800000008000000A,
-            0x8000000080008081, 0x8000000000008080, 0x0000000080000001, 0x8000000080008008,
-    };
-
     /// <summary>
     /// Initializes a new instance of the <see cref="KeccakSpongeStruct"/> struct and clears the state.
     /// </summary>
@@ -218,6 +207,19 @@ internal unsafe ref struct KeccakSpongeStruct
     public readonly int OutputBits;
     public readonly int Bitrate; // 1600 - (this.OutputBits * 2)
     public readonly Span<ulong> State;
+
+    internal const int StateLength = 25;
+
+    private static readonly ulong[] RoundConstants = new ulong[]
+    {
+            0x0000000000000001, 0x0000000000008082, 0x800000000000808A, 0x8000000080008000,
+            0x000000000000808B, 0x0000000080000001, 0x8000000080008081, 0x8000000000008009,
+            0x000000000000008A, 0x0000000000000088, 0x0000000080008009, 0x000000008000000A,
+            0x000000008000808B, 0x800000000000008B, 0x8000000000008089, 0x8000000000008003,
+            0x8000000000008002, 0x8000000000000080, 0x000000000000800A, 0x800000008000000A,
+            0x8000000080008081, 0x8000000000008080, 0x0000000080000001, 0x8000000080008008,
+    };
+
     private int statePosition;
 
     /// <summary>
@@ -246,7 +248,7 @@ internal unsafe ref struct KeccakSpongeStruct
                     int to_take = Math.Min(length, (this.Bitrate / 8) - this.statePosition);
                     length -= to_take;
 
-                    while (to_take != 0 & (this.statePosition % 8) != 0)
+                    while ((to_take != 0) & ((this.statePosition % 8) != 0))
                     {
                         /*this.state[this.statePosition / 8] ^= (ulong)input[0] << (8 * (this.statePosition % 8));
                         s++;

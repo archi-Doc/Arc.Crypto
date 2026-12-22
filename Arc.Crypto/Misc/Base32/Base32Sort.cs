@@ -17,6 +17,21 @@ namespace Arc.Crypto;
 /// </remarks>
 public static class Base32Sort
 {
+    /// <summary>
+    /// The recommended converter, currently the same instance as <see cref="Table"/>.
+    /// </summary>
+    public static readonly IBase32Converter Default;
+
+    /// <summary>
+    /// A straightforward converter kept as the behavioral reference for <see cref="Table"/>.
+    /// </summary>
+    public static readonly IBase32Converter Reference;
+
+    /// <summary>
+    /// An unrolled, pointer-based converter that handles five bytes (eight characters) per step.
+    /// </summary>
+    public static readonly IBase32Converter Table;
+
     private static readonly char[] Utf16EncodeTable =
     {
         '0', '1', '2', '3', '4', '5', '6', '7', '8', '9',
@@ -64,21 +79,6 @@ public static class Base32Sort
         Table = new Base32SortTable(Utf16EncodeTable, Utf8EncodeTable, DecodeTable);
         Default = Table;
     }
-
-    /// <summary>
-    /// The recommended converter, currently the same instance as <see cref="Table"/>.
-    /// </summary>
-    public static readonly IBase32Converter Default;
-
-    /// <summary>
-    /// A straightforward converter kept as the behavioral reference for <see cref="Table"/>.
-    /// </summary>
-    public static readonly IBase32Converter Reference;
-
-    /// <summary>
-    /// An unrolled, pointer-based converter that handles five bytes (eight characters) per step.
-    /// </summary>
-    public static readonly IBase32Converter Table;
 
     /// <summary>
     /// Gets the number of Base32 characters produced by encoding <paramref name="sourceLength"/> bytes (no padding).

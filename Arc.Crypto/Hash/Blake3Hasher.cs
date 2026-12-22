@@ -313,7 +313,7 @@ public unsafe struct Blake3Hasher : IDisposable
             }
             else if (size <= Blake3.LimitPreemptive)
             {
-                Blake3Interops.blake3_finalize_xof(this.hasher, ptr, (void*)(IntPtr)output.Length);
+                Blake3Interops.blake3_finalize_xof(this.hasher, ptr, (void*)(nint)output.Length);
             }
             else
             {

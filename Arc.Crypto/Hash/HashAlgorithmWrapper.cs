@@ -109,17 +109,6 @@ public abstract class HashAlgorithmWrapper : IHash, IDisposable
     /// <inheritdoc/>
     public void HashUpdate(byte[] input, int inputOffset, int inputCount) => this.HashAlgorithm.TransformBlock(input, inputOffset, inputCount, null, 0);
 
-    /// <summary>
-    /// Computes the hash of <paramref name="source"/> in one shot for <see cref="GetHash(ReadOnlySpan{byte})"/>.<br/>
-    /// Override it with a stateless implementation; the default one uses <see cref="HashAlgorithm"/>, which also
-    /// consumes and resets any incremental calculation in progress.
-    /// </summary>
-    /// <param name="source">The data to hash.</param>
-    /// <param name="destination">The buffer that receives the hash; it is exactly <see cref="HashAlgorithm.HashSize"/> / 8 bytes long.</param>
-    /// <returns>The number of bytes written to <paramref name="destination"/>.</returns>
-    protected virtual int HashData(ReadOnlySpan<byte> source, Span<byte> destination)
-        => this.HashAlgorithm.TryComputeHash(source, destination, out var written) ? written : 0;
-
     #region IDisposable Support
     private bool disposed = false; // To detect redundant calls.
 
@@ -153,6 +142,17 @@ public abstract class HashAlgorithmWrapper : IHash, IDisposable
         }
     }
     #endregion
+
+    /// <summary>
+    /// Computes the hash of <paramref name="source"/> in one shot for <see cref="GetHash(ReadOnlySpan{byte})"/>.<br/>
+    /// Override it with a stateless implementation; the default one uses <see cref="HashAlgorithm"/>, which also
+    /// consumes and resets any incremental calculation in progress.
+    /// </summary>
+    /// <param name="source">The data to hash.</param>
+    /// <param name="destination">The buffer that receives the hash; it is exactly <see cref="HashAlgorithm.HashSize"/> / 8 bytes long.</param>
+    /// <returns>The number of bytes written to <paramref name="destination"/>.</returns>
+    protected virtual int HashData(ReadOnlySpan<byte> source, Span<byte> destination)
+        => this.HashAlgorithm.TryComputeHash(source, destination, out var written) ? written : 0;
 }
 
 /// <summary>

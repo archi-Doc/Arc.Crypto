@@ -117,30 +117,6 @@ internal class ObjectPool<T> : IDisposable
 
     // public Task PrepareInstance() => this.PrepareInstanceInternal();
 
-    private Task PrepareInstanceInternal()
-    {
-        if (this.isTaskRunning)
-        {
-            return Task.CompletedTask;
-        }
-
-        this.isTaskRunning = true;
-        return Task.Run(() =>
-        {
-            try
-            {
-                while (this.objects.Count < this.PoolSize)
-                {
-                    this.objects.Enqueue(this.objectGenerator());
-                }
-            }
-            finally
-            {
-                this.isTaskRunning = false;
-            }
-        });
-    }
-
     private readonly Func<T> objectGenerator;
     private readonly ConcurrentQueue<T> objects;
     private readonly uint objectsLimit;
@@ -203,4 +179,28 @@ internal class ObjectPool<T> : IDisposable
         }
     }
     #endregion
+
+    private Task PrepareInstanceInternal()
+    {
+        if (this.isTaskRunning)
+        {
+            return Task.CompletedTask;
+        }
+
+        this.isTaskRunning = true;
+        return Task.Run(() =>
+        {
+            try
+            {
+                while (this.objects.Count < this.PoolSize)
+                {
+                    this.objects.Enqueue(this.objectGenerator());
+                }
+            }
+            finally
+            {
+                this.isTaskRunning = false;
+            }
+        });
+    }
 }
