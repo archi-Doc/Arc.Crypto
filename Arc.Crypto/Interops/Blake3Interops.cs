@@ -79,11 +79,11 @@ internal static unsafe partial class Blake3Interops
     public static extern void blake3_finalize_seek_xof(void* hasher, ulong offset, void* ptr, void* size);
 
     [UnconditionalSuppressMessage("SingleFile", "IL3000:Avoid accessing Assembly file path when publishing as a single file", Justification = "An empty location falls back to AppContext.BaseDirectory.")]
-    internal static IntPtr ResolveBundledLibrary(Assembly assembly, string libraryName)
+    internal static nint ResolveBundledLibrary(Assembly assembly, string libraryName)
     {
         if (libraryName != Name || assembly != typeof(Blake3Interops).Assembly)
         {
-            return IntPtr.Zero;
+            return nint.Zero;
         }
 
         // Probe next to Arc.Crypto.dll, which differs from the application directory when it is loaded as a plugin dependency.
@@ -94,15 +94,15 @@ internal static unsafe partial class Blake3Interops
         // Distribution-built runtimes report a distro-specific RID such as ubuntu.24.04-x64, so fall back to the portable RID.
         var runtimeIdentifier = RuntimeInformation.RuntimeIdentifier;
         var handle = TryLoad(runtimeIdentifier);
-        if (handle == IntPtr.Zero && GetPortableRuntimeIdentifier(runtimeIdentifier) is { } portableRuntimeIdentifier && portableRuntimeIdentifier != runtimeIdentifier)
+        if (handle == nint.Zero && GetPortableRuntimeIdentifier(runtimeIdentifier) is { } portableRuntimeIdentifier && portableRuntimeIdentifier != runtimeIdentifier)
         {
             handle = TryLoad(portableRuntimeIdentifier);
         }
 
         return handle;
 
-        IntPtr TryLoad(string rid)
-            => NativeLibrary.TryLoad(Path.Combine(directory, "runtimes", rid, "native", fileName), out var loaded) ? loaded : IntPtr.Zero;
+        nint TryLoad(string rid)
+            => NativeLibrary.TryLoad(Path.Combine(directory, "runtimes", rid, "native", fileName), out var loaded) ? loaded : nint.Zero;
     }
 
     internal static string? GetPortableRuntimeIdentifier(string runtimeIdentifier)

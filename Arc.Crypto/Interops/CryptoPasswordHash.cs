@@ -117,7 +117,7 @@ public static class CryptoPasswordHash
 
         if (!key.Overlaps(salt16) && !key.Overlaps(utf8Password))
         {
-            if (LibsodiumInterops.crypto_pwhash(key, (ulong)key.Length, utf8Password, (ulong)utf8Password.Length, salt16, (ulong)operationLimit, (UIntPtr)memoryLimit, DefaultAlgorithm) != 0)
+            if (LibsodiumInterops.crypto_pwhash(key, (ulong)key.Length, utf8Password, (ulong)utf8Password.Length, salt16, (ulong)operationLimit, (nuint)memoryLimit, DefaultAlgorithm) != 0)
             {
                 ThrowDeriveKeyFailed(key);
             }
@@ -131,7 +131,7 @@ public static class CryptoPasswordHash
         temp = temp.Slice(0, key.Length);
         try
         {
-            if (LibsodiumInterops.crypto_pwhash(temp, (ulong)temp.Length, utf8Password, (ulong)utf8Password.Length, salt16, (ulong)operationLimit, (UIntPtr)memoryLimit, DefaultAlgorithm) != 0)
+            if (LibsodiumInterops.crypto_pwhash(temp, (ulong)temp.Length, utf8Password, (ulong)utf8Password.Length, salt16, (ulong)operationLimit, (nuint)memoryLimit, DefaultAlgorithm) != 0)
             {
                 ThrowDeriveKeyFailed(key);
             }
@@ -240,7 +240,7 @@ public static class CryptoPasswordHash
 
     private static int GenerateHashString(ReadOnlySpan<byte> utf8Password, Span<byte> destination, OperationLimit operationLimit, MemoryLimit memoryLimit)
     {
-        if (LibsodiumInterops.crypto_pwhash_str(destination, utf8Password, (ulong)utf8Password.Length, (ulong)operationLimit, (UIntPtr)memoryLimit) != 0)
+        if (LibsodiumInterops.crypto_pwhash_str(destination, utf8Password, (ulong)utf8Password.Length, (ulong)operationLimit, (nuint)memoryLimit) != 0)
         {
             throw new CryptographicException("Password hashing failed. The requested cost parameters may be invalid or unavailable.");
         }

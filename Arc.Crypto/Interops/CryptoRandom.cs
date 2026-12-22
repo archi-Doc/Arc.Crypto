@@ -13,6 +13,6 @@ public static class CryptoRandom
     /// <param name="destination">The span to fill with random bytes.</param>
     public static void NextBytes(Span<byte> destination)
     {
-        LibsodiumInterops.randombytes_buf(destination, (UIntPtr)destination.Length);
+        LibsodiumInterops.randombytes_buf(destination, (nuint)destination.Length);
     }
 }

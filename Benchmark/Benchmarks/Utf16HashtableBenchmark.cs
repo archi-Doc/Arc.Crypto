@@ -41,7 +41,8 @@ public class Utf16HashtableBenchmark
             "qwertyuiqwertyuiqwertyui",
             $"{Id} ",
             $"{Id}0",
-            "abcd",];
+            "abcd",
+        ];
 
         this.dictionary = new();
         // this.dictionary2 = new(Utf16StringEqualityComparer.Default);

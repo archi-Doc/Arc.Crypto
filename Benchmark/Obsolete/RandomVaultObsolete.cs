@@ -126,23 +126,23 @@ public class RandomVaultObsolete : RandomUInt64Base
         }
     }
 
-    public override void NextBytes(Span<byte> buffer)
+    public override void NextBytes(Span<byte> destination)
     {
-        if (buffer.Length < SkipVaultThreshold)
+        if (destination.Length < SkipVaultThreshold)
         {
-            base.NextBytes(buffer);
+            base.NextBytes(destination);
         }
         else
         {// If the size is large, the performance of RandomVaultObsolete decreases, so the original function is called instead.
             if (this.threadSafe)
             {
-                this.nextBytesFunc(buffer);
+                this.nextBytesFunc(destination);
             }
             else
             {
                 lock (this.SyncObject)
                 {
-                    this.nextBytesFunc(buffer);
+                    this.nextBytesFunc(destination);
                 }
             }
         }

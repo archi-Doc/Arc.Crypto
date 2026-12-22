@@ -13,9 +13,9 @@ public class Blake3NativeLibraryTest
     {
         // This project references Arc.Crypto as a project, so the library is only under runtimes/<rid>/native.
         var assembly = typeof(Blake3).Assembly;
-        Assert.NotEqual(IntPtr.Zero, Blake3Interops.ResolveBundledLibrary(assembly, "blake3_dotnet"));
-        Assert.Equal(IntPtr.Zero, Blake3Interops.ResolveBundledLibrary(assembly, "libsodium"));
-        Assert.Equal(IntPtr.Zero, Blake3Interops.ResolveBundledLibrary(typeof(Blake3NativeLibraryTest).Assembly, "blake3_dotnet"));
+        Assert.NotEqual(nint.Zero, Blake3Interops.ResolveBundledLibrary(assembly, "blake3_dotnet"));
+        Assert.Equal(nint.Zero, Blake3Interops.ResolveBundledLibrary(assembly, "libsodium"));
+        Assert.Equal(nint.Zero, Blake3Interops.ResolveBundledLibrary(typeof(Blake3NativeLibraryTest).Assembly, "blake3_dotnet"));
     }
 
     [Fact]

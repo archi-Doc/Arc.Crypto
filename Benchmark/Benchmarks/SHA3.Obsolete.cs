@@ -215,7 +215,7 @@ internal unsafe class KeccakSponge
                     int to_take = Math.Min(length, (this.Bitrate / 8) - this.statePosition);
                     length -= to_take;
 
-                    while (to_take != 0 & (this.statePosition % 8) != 0)
+                    while ((to_take != 0) & ((this.statePosition % 8) != 0))
                     {
                         /*this.state[this.statePosition / 8] ^= (ulong)input[0] << (8 * (this.statePosition % 8));
                         s++;

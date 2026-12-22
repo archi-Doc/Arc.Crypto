@@ -914,7 +914,7 @@ internal static unsafe class B64
         ref byte map = ref MemoryMarshal.GetReference(T.IsUrl ? UrlEncodingMap : EncodingMap);
         while (srcEnd - src >= 3)
         {
-            uint t = (uint)(src[0] << 16 | src[1] << 8 | src[2]);
+            uint t = (uint)((src[0] << 16) | (src[1] << 8) | src[2]);
             dest[0] = Unsafe.Add(ref map, (nint)(t >> 18));
             dest[1] = Unsafe.Add(ref map, (nint)((t >> 12) & 0x3F));
             dest[2] = Unsafe.Add(ref map, (nint)((t >> 6) & 0x3F));
@@ -937,7 +937,7 @@ internal static unsafe class B64
         }
         else if (remaining == 2)
         {
-            uint t = (uint)(src[0] << 16 | src[1] << 8);
+            uint t = (uint)((src[0] << 16) | (src[1] << 8));
             dest[0] = Unsafe.Add(ref map, (nint)(t >> 18));
             dest[1] = Unsafe.Add(ref map, (nint)((t >> 12) & 0x3F));
             dest[2] = Unsafe.Add(ref map, (nint)((t >> 6) & 0x3F));
@@ -1020,7 +1020,7 @@ internal static unsafe class B64
         ref byte map = ref MemoryMarshal.GetReference(T.IsUrl ? UrlEncodingMap : EncodingMap);
         while (srcEnd - src >= 3)
         {
-            uint t = (uint)(src[0] << 16 | src[1] << 8 | src[2]);
+            uint t = (uint)((src[0] << 16) | (src[1] << 8) | src[2]);
             dest[0] = (char)Unsafe.Add(ref map, (nint)(t >> 18));
             dest[1] = (char)Unsafe.Add(ref map, (nint)((t >> 12) & 0x3F));
             dest[2] = (char)Unsafe.Add(ref map, (nint)((t >> 6) & 0x3F));
@@ -1043,7 +1043,7 @@ internal static unsafe class B64
         }
         else if (remaining == 2)
         {
-            uint t = (uint)(src[0] << 16 | src[1] << 8);
+            uint t = (uint)((src[0] << 16) | (src[1] << 8));
             dest[0] = (char)Unsafe.Add(ref map, (nint)(t >> 18));
             dest[1] = (char)Unsafe.Add(ref map, (nint)((t >> 12) & 0x3F));
             dest[2] = (char)Unsafe.Add(ref map, (nint)((t >> 6) & 0x3F));
@@ -1269,7 +1269,7 @@ internal static unsafe class B64
                 return false;
             }
 
-            uint t = (uint)(i0 << 18 | i1 << 12 | i2 << 6 | i3);
+            uint t = (uint)((i0 << 18) | (i1 << 12) | (i2 << 6) | i3);
             dest[0] = (byte)(t >> 16);
             dest[1] = (byte)(t >> 8);
             dest[2] = (byte)t;
@@ -1289,7 +1289,7 @@ internal static unsafe class B64
                 return false;
             }
 
-            dest[0] = (byte)(i0 << 2 | i1 >> 4);
+            dest[0] = (byte)((i0 << 2) | (i1 >> 4));
         }
         else if (rem == 3)
         {
@@ -1301,8 +1301,8 @@ internal static unsafe class B64
                 return false;
             }
 
-            dest[0] = (byte)(i0 << 2 | i1 >> 4);
-            dest[1] = (byte)(i1 << 4 | i2 >> 2);
+            dest[0] = (byte)((i0 << 2) | (i1 >> 4));
+            dest[1] = (byte)((i1 << 4) | (i2 >> 2));
         }
 
         return true;
@@ -1383,7 +1383,7 @@ internal static unsafe class B64
                 return false;
             }
 
-            uint t = (uint)(i0 << 18 | i1 << 12 | i2 << 6 | i3);
+            uint t = (uint)((i0 << 18) | (i1 << 12) | (i2 << 6) | i3);
             dest[0] = (byte)(t >> 16);
             dest[1] = (byte)(t >> 8);
             dest[2] = (byte)t;
@@ -1408,7 +1408,7 @@ internal static unsafe class B64
                 return false;
             }
 
-            dest[0] = (byte)(i0 << 2 | i1 >> 4);
+            dest[0] = (byte)((i0 << 2) | (i1 >> 4));
         }
         else if (rem == 3)
         {
@@ -1426,8 +1426,8 @@ internal static unsafe class B64
                 return false;
             }
 
-            dest[0] = (byte)(i0 << 2 | i1 >> 4);
-            dest[1] = (byte)(i1 << 4 | i2 >> 2);
+            dest[0] = (byte)((i0 << 2) | (i1 >> 4));
+            dest[1] = (byte)((i1 << 4) | (i2 >> 2));
         }
 
         return true;
