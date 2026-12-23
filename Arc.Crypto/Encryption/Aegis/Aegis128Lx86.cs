@@ -13,6 +13,8 @@ internal static class Aegis128Lx86
 {
     internal static bool IsSupported() => Aes.IsSupported;
 
+    // Not inlined: dynamic PGO would otherwise inline this into the public method, where the JIT generates code that is over twice as slow.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     internal static void Encrypt(Span<byte> ciphertext, ReadOnlySpan<byte> plaintext, ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> key, ReadOnlySpan<byte> associatedData, int tagSize)
     {
         Init(key, nonce, out var s0, out var s1, out var s2, out var s3, out var s4, out var s5, out var s6, out var s7);
@@ -63,6 +65,8 @@ internal static class Aegis128Lx86
         }
     }
 
+    // Not inlined: dynamic PGO would otherwise inline this into the public method, where the JIT generates code that is over twice as slow.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     internal static bool Decrypt(Span<byte> plaintext, ReadOnlySpan<byte> ciphertext, ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> key, ReadOnlySpan<byte> associatedData, int tagSize)
     {
         Init(key, nonce, out var s0, out var s1, out var s2, out var s3, out var s4, out var s5, out var s6, out var s7);
