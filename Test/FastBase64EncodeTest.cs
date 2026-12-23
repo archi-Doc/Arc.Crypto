@@ -112,7 +112,7 @@ public class FastBase64EncodeTest
 
     /// <summary>
     /// Encodes to UTF-16 around 2^30 output characters, where <see cref="Convert.TryToBase64Chars"/> overflows.
-    /// Needs about 3 GB of memory, so it runs only on request; run it also with DOTNET_EnableSSE42=0
+    /// Needs about 3 GB of memory, so it runs only on request; run it also on ARM64
     /// to cover the BCL delegation path.
     /// </summary>
     [Fact(Explicit = true)]

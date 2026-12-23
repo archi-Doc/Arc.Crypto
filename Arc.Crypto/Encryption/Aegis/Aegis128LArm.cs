@@ -214,14 +214,17 @@ internal static class Aegis128LArm
         ref byte padRef = ref MemoryMarshal.GetReference(pad);
         var t0 = Unsafe.ReadUnaligned<Vector128<byte>>(ref padRef);
         var t1 = Unsafe.ReadUnaligned<Vector128<byte>>(ref Unsafe.Add(ref padRef, 16));
-        Unsafe.WriteUnaligned(ref padRef, t0 ^ z0);
-        Unsafe.WriteUnaligned(ref Unsafe.Add(ref padRef, 16), t1 ^ z1);
+        t0 ^= z0;
+        t1 ^= z1;
+        Unsafe.WriteUnaligned(ref padRef, t0);
+        Unsafe.WriteUnaligned(ref Unsafe.Add(ref padRef, 16), t1);
         pad[..ciphertext.Length].CopyTo(plaintext);
 
-        pad[ciphertext.Length..].Clear();
-        var v0 = Unsafe.ReadUnaligned<Vector128<byte>>(ref padRef);
-        var v1 = Unsafe.ReadUnaligned<Vector128<byte>>(ref Unsafe.Add(ref padRef, 16));
-        Update(ref s0, ref s1, ref s2, ref s3, ref s4, ref s5, ref s6, ref s7, v0, v1);
+        // The bytes after the message are key stream; the state is updated with zeros in their place.
+        var length = Vector128.Create((byte)ciphertext.Length);
+        t0 &= Vector128.LessThan(Vector128<byte>.Indices, length);
+        t1 &= Vector128.LessThan(Vector128<byte>.Indices + Vector128.Create((byte)16), length);
+        Update(ref s0, ref s1, ref s2, ref s3, ref s4, ref s5, ref s6, ref s7, t0, t1);
         CryptographicOperations.ZeroMemory(pad);
     }
 

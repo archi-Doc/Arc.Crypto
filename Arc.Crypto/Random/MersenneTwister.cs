@@ -95,9 +95,10 @@ public class MersenneTwister : RandomUInt64Base
     {
         var mt = this.mt;
         mt[0] = seed;
-        for (var i = 1; i < NN; i++)
-        {
-            mt[i] = (6364136223846793005UL * (mt[i - 1] ^ (mt[i - 1] >> 62))) + (ulong)i;
+        for (var i = 1; i < mt.Length; i++)
+        {// The previous word stays in a register; reloading it from the array would add a store-to-load delay to every step.
+            seed = (6364136223846793005UL * (seed ^ (seed >> 62))) + (ulong)i;
+            mt[i] = seed;
         }
 
         this.mti = NN;
@@ -266,12 +267,14 @@ public class MersenneTwister : RandomUInt64Base
         this.Reset(19650218UL);
 
         var mt = this.mt;
+        var previous = mt[0]; // Always mt[i - 1].
         var i = 1;
         var j = 0;
         var k = (seedLength < NN) ? NN : seedLength;
         for (; k > 0; k--)
         {
-            mt[i] = (mt[i] ^ ((mt[i - 1] ^ (mt[i - 1] >> 62)) * 3935559000370003845UL)) + seedArray[j] + (ulong)j;
+            previous = (mt[i] ^ ((previous ^ (previous >> 62)) * 3935559000370003845UL)) + seedArray[j] + (ulong)j;
+            mt[i] = previous;
             i++;
             j++;
 
@@ -289,7 +292,8 @@ public class MersenneTwister : RandomUInt64Base
 
         for (k = NN - 1; k > 0; k--)
         {
-            mt[i] = (mt[i] ^ ((mt[i - 1] ^ (mt[i - 1] >> 62)) * 2862933555777941757UL)) - (ulong)i;
+            previous = (mt[i] ^ ((previous ^ (previous >> 62)) * 2862933555777941757UL)) - (ulong)i;
+            mt[i] = previous;
 
             i++;
             if (i >= NN)

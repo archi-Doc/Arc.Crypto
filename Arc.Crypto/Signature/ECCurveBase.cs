@@ -213,58 +213,27 @@ public abstract class ECCurveBase
             return false;
         }
 
-        // The range checks are branch-free over the secret seed bytes; only the outcome is revealed.
-        if (IsZero(seed) | !IsBelow(seed, this.ByteOrder))
+        // One branch-free pass over the secret seed, least significant word first; only the outcome is revealed.
+        // The borrow of seed - order tells whether the seed is below the order, and the NAF weight is the number of
+        // set bits in (3 * seed) XOR seed. Zero has weight 0, so it needs no check of its own.
+        ReadOnlySpan<uint> order = this.UIntOrder;
+        long borrow = 0;
+        ulong carry = 0;
+        var weight = 0;
+        for (var i = 0; i < order.Length; i++)
         {
-            return false;
+            var word = BinaryPrimitives.ReadUInt32BigEndian(seed.Slice(seed.Length - sizeof(uint)));
+            seed = seed.Slice(0, seed.Length - sizeof(uint));
+
+            borrow = ((long)word - order[i] + borrow) >> 32; // 0 or -1
+
+            var product = ((ulong)word * 3) + carry;
+            weight += BitOperations.PopCount((uint)product ^ word);
+            carry = product >> 32;
         }
 
-        var weight = GetWeight(seed);
-        if (weight < (this.BitLength >> 2))
-        {
-            return false;
-        }
-
-        return true;
-
-        static bool IsZero(ReadOnlySpan<byte> value)
-        {
-            var acc = 0;
-            foreach (var x in value)
-            {
-                acc |= x;
-            }
-
-            return acc == 0;
-        }
-
-        static bool IsBelow(ReadOnlySpan<byte> value, ReadOnlySpan<byte> target)
-        {// Big-endian comparison without early exit: compute value - target from the least significant byte and keep the final borrow.
-            var borrow = 0;
-            for (var i = value.Length - 1; i >= 0; i--)
-            {
-                var d = value[i] - target[i] - borrow;
-                borrow = (d >> 31) & 1;
-            }
-
-            return borrow != 0; // A final borrow means value < target; equal values are not below the target.
-        }
-
-        static int GetWeight(ReadOnlySpan<byte> value)
-        {
-            // Count the set bits of (3 * value) XOR value, including the final carry.
-            // Processing from the least significant byte avoids temporary big integers.
-            var sum = 0;
-            uint carry = 0;
-            for (var i = value.Length - 1; i >= 0; i--)
-            {
-                uint product = ((uint)value[i] * 3) + carry;
-                sum += BitOperations.PopCount((product ^ value[i]) & 0xFF);
-                carry = product >> 8;
-            }
-
-            return sum + BitOperations.PopCount(carry);
-        }
+        weight += BitOperations.PopCount(carry);
+        return (borrow != 0) & (weight >= (this.BitLength >> 2));
     }
 
     /// <summary>

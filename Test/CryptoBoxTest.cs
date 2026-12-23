@@ -46,6 +46,18 @@ public class CryptoBoxTest
     }
 
     [Fact]
+    public void SharedSecretMayOverwriteAnInputKey()
+    {
+        var buffer = AliceSecretKey.ToArray();
+        CryptoBox.DeriveSharedSecret(buffer, BobPublicKey, buffer);
+        buffer.Is(SharedSecret);
+
+        buffer = BobPublicKey.ToArray();
+        CryptoBox.DeriveSharedSecret(AliceSecretKey, buffer, buffer);
+        buffer.Is(SharedSecret);
+    }
+
+    [Fact]
     public void BoxKnownAnswer()
     {
         Message.Length.Is(131);

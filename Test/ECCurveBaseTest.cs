@@ -219,6 +219,39 @@ public class ECCurveBaseTest
         }
     }
 
+    [Fact]
+    public void IsValidSeed_SupportsOtherFieldSizes()
+    {
+        // P-384 (FIPS 186-4 D.1.2.4): twelve words, NAF weight threshold 96.
+        const string Order384 = "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFC7634D81F4372DDF581A0DB248B0A77AECEC196ACCC52973";
+        var curve = new MinimalCurve(12, Order384, Order384, Order384, Order384);
+        var order = ToBig(curve.ByteOrder);
+        var bound = BigInteger.One << 384;
+        var rng = new Random(384);
+        var valid = 0;
+        for (var i = 0; i < 2_000; i++)
+        {
+            var value = (i % 4) switch
+            {
+                0 => RandomBelow(rng, bound),
+                1 => order - RandomBelow(rng, BigInteger.One << rng.Next(1, 300)),
+                2 => order + (RandomBelow(rng, BigInteger.One << rng.Next(1, 300)) % (bound - order)),
+                _ => RandomBelow(rng, bound) & RandomBelow(rng, bound) & RandomBelow(rng, bound), // Weights near the threshold.
+            };
+
+            var seed = new byte[48];
+            value.TryWriteBytes(seed.AsSpan(48 - value.GetByteCount(isUnsigned: true)), out _, isUnsigned: true, isBigEndian: true).IsTrue();
+            var expected = value > 0 && value < order && BigInteger.PopCount((value * 3) ^ value) >= 96;
+            curve.IsValidSeed(seed).Is(expected);
+            valid += expected ? 1 : 0;
+        }
+
+        Assert.InRange(valid, 500, 1_500); // Both outcomes are exercised.
+        curve.IsValidSeed(new byte[48]).IsFalse();
+        curve.IsValidSeed(curve.ByteOrder).IsFalse();
+        curve.IsValidSeed(new byte[32]).IsFalse();
+    }
+
     private static ECCurveBase GetCurve(string name) => name == "secp256k1" ? Secp256k1Curve.Instance : Secp256r1Curve.Instance;
 
     private static bool IsValidReference(BigInteger value, BigInteger order)

@@ -2,8 +2,6 @@
 
 using System;
 using System.Diagnostics;
-using System.Runtime.CompilerServices;
-using System.Runtime.Intrinsics.X86;
 
 namespace Arc.Crypto.EC;
 
@@ -11,18 +9,6 @@ namespace Arc.Crypto.EC;
 
 internal abstract class Nat
 {
-    /// <summary>
-    /// Returns the high 64 bits of the 128-bit product <c>a * b</c>.<br/>
-    /// A caller that also needs the low half multiplies again (<c>a * b</c>): on x64 <see cref="Math.BigMul(ulong, ulong, out ulong)"/>
-    /// hands the low half over through memory, which costs more than a second multiplication that stays in registers.
-    /// </summary>
-    /// <param name="a">The first factor.</param>
-    /// <param name="b">The second factor.</param>
-    /// <returns>The high half of the product.</returns>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static ulong MultiplyHigh(ulong a, ulong b)
-        => Bmi2.X64.IsSupported ? Bmi2.X64.MultiplyNoFlags(a, b) : Math.BigMul(a, b, out _);
-
     /// <summary>
     /// Adds <c>2^32 + x</c> to the <paramref name="len"/>-word value <paramref name="z"/> in place.
     /// </summary>

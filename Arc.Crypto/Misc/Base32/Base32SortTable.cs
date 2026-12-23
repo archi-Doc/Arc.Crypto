@@ -93,7 +93,7 @@ internal class Base32SortTable : IBase32Converter
     public unsafe byte[] FromBytesToUtf8(ReadOnlySpan<byte> source)
     {
         var length = Base32Sort.GetEncodedLength(source.Length);
-        var utf8 = new byte[length];
+        var utf8 = length == 0 ? Array.Empty<byte>() : GC.AllocateUninitializedArray<byte>(length);
         var span = utf8.AsSpan();
 
         fixed (byte* data = &MemoryMarshal.GetReference(source))
@@ -159,8 +159,8 @@ internal class Base32SortTable : IBase32Converter
 
     public unsafe byte[] FromStringToByteArray(ReadOnlySpan<char> base32)
     {
-        nint length = Base32Sort.GetDecodedLength(base32.Length);
-        byte[] bytes = new byte[length];
+        var length = Base32Sort.GetDecodedLength(base32.Length);
+        var bytes = length == 0 ? Array.Empty<byte>() : GC.AllocateUninitializedArray<byte>(length);
 
         fixed (char* inChars = &MemoryMarshal.GetReference(base32))
         {
@@ -178,8 +178,8 @@ internal class Base32SortTable : IBase32Converter
 
     public unsafe byte[] FromUtf8ToByteArray(ReadOnlySpan<byte> base32)
     {
-        nint length = Base32Sort.GetDecodedLength(base32.Length);
-        byte[] bytes = new byte[length];
+        var length = Base32Sort.GetDecodedLength(base32.Length);
+        var bytes = length == 0 ? Array.Empty<byte>() : GC.AllocateUninitializedArray<byte>(length);
 
         fixed (byte* inChars = &MemoryMarshal.GetReference(base32))
         {

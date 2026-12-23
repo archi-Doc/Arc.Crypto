@@ -290,6 +290,15 @@ public class Crc32 : IHash
             length -= Vector128<byte>.Count;
         }
 
+        if (length > 0)
+        {// Fold the 1..15 remaining bytes: the last 16 bytes of the message replace the accumulator, and the bytes shifted out are folded into them.
+            var shiftLeft = Vector128<byte>.Indices + Vector128.Create((byte)(length - 16)); // Out-of-range indices select zero.
+            var last = Vector128.LoadUnsafe(ref Unsafe.Add(ref srcRef, length - 16)) & Vector128.LessThan(shiftLeft, Vector128.Create((byte)16));
+            var high = Vector128.Shuffle(x1.AsByte(), shiftLeft);
+            var low = Vector128.Shuffle(x1.AsByte(), Vector128<byte>.Indices + Vector128.Create((byte)length)) | last;
+            x1 = FoldPolynomialPair(low.AsUInt64(), high.AsUInt64(), Vector128.Create(0x01751997d0UL, 0x00ccaa009eUL));
+        }
+
         // Fold 128 bits to 64 bits.
         var bitmask = Vector128.Create(~0, 0, ~0, 0).AsUInt64();
         x1 = ShiftRightBytesInVector(x1, 8) ^
@@ -303,11 +312,7 @@ public class Crc32 : IHash
         x2 = CarrylessMultiplyLower(x2, kConstants);
         x1 ^= x2;
 
-        // Process the remaining bytes, if any
-        var result = x1.AsUInt32().GetElement(1);
-        return length > 0
-            ? UpdateScalar(result, MemoryMarshal.CreateReadOnlySpan(ref srcRef, length))
-            : result;
+        return x1.AsUInt32().GetElement(1);
     }
 
     private static uint[] CreateTable()

@@ -16,7 +16,7 @@
 //  - The fastest available path (AVX2 / SSSE3 / scalar) is selected at run
 //    time. SSE4.2 string instructions offer no benefit for Base64, so
 //    validation uses the SSE4.1 `ptest` instruction. The 128-bit decode loop
-//    requires SSE4.1; .NET 10 enables SSSE3 and SSE4.1 together, so there is
+//    requires SSE4.1; .NET 11 requires both on x86/x64, so there is
 //    no SSE2-only fallback.
 //  - Without SSSE3 but with hardware-accelerated Vector128 (e.g. ARM64),
 //    inputs of 48 bytes or more are encoded by the vectorized BCL
@@ -31,7 +31,7 @@
 //  - Decoding is strict: whitespace, characters outside the alphabet and
 //    non-zero unused bits in the final quantum (RFC 4648 section 3.5) are
 //    rejected, so every accepted encoding is canonical apart from optional padding.
-//  - Uses static abstract interface members (C# 11+); targets .NET 10.
+//  - Uses static abstract interface members (C# 11+); targets .NET 11.
 // ============================================================================
 
 using System;
@@ -639,7 +639,7 @@ internal static unsafe class B64
         fixed (char* dst = result)
         fixed (byte* src = &MemoryMarshal.GetReference(bytes))
         {
-            EncodeChars<T>(src, bytes.Length, dst);
+            EncodeCharsNoInlining<T>(src, bytes.Length, dst);
         }
 
         return result;
@@ -953,6 +953,12 @@ internal static unsafe class B64
     //   (widen the ASCII vector directly with vpmovzxbw / punpcklbw)
     // ------------------------------------------------------------------
 
+    // With dynamic PGO the JIT inlines the core into EncodeToString and generates slower code (about 20% from 256 bytes on).
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void EncodeCharsNoInlining<T>(byte* srcStart, int srcLength, char* destStart)
+        where T : struct, IAlphabet
+        => EncodeChars<T>(srcStart, srcLength, destStart);
+
     internal static void EncodeChars<T>(byte* srcStart, int srcLength, char* destStart)
         where T : struct, IAlphabet
     {
@@ -1238,11 +1244,11 @@ internal static unsafe class B64
             }
         }
 
-        // ---- SSSE3 + SSE4.1: 16 chars -> 12 bytes per loop (16-byte store, 12 valid) ----
+        // ---- SSSE3 + SSE4.1: 16 chars -> 12 bytes per loop (exact 12-byte store) ----
         if (Sse41.IsSupported && srcEnd - src >= 16)
         {
             byte* srcMax = srcEnd - 16;
-            while (src <= srcMax && dest + 16 <= destEnd)
+            while (src <= srcMax)
             {
                 Vector128<sbyte> str = Sse2.LoadVector128(src).AsSByte();
                 if (!DecodeVector128<T>(str, out Vector128<sbyte> decoded))
@@ -1250,7 +1256,9 @@ internal static unsafe class B64
                     break;
                 }
 
-                Sse2.Store((sbyte*)dest, decoded);
+                // Exactly 12 bytes, so the last block needs no spare room.
+                Unsafe.WriteUnaligned(dest, decoded.AsUInt64().ToScalar());
+                Unsafe.WriteUnaligned(dest + 8, decoded.AsUInt32().GetElement(2));
                 src += 16;
                 dest += 12;
             }
@@ -1348,7 +1356,7 @@ internal static unsafe class B64
         if (Sse41.IsSupported && srcEnd - src >= 16)
         {
             char* srcMax = srcEnd - 16;
-            while (src <= srcMax && dest + 16 <= destEnd)
+            while (src <= srcMax)
             {
                 Vector128<short> c0 = Sse2.LoadVector128((short*)src);
                 Vector128<short> c1 = Sse2.LoadVector128((short*)(src + 8));
@@ -1358,7 +1366,9 @@ internal static unsafe class B64
                     break;
                 }
 
-                Sse2.Store((sbyte*)dest, decoded);
+                // Exactly 12 bytes, so the last block needs no spare room.
+                Unsafe.WriteUnaligned(dest, decoded.AsUInt64().ToScalar());
+                Unsafe.WriteUnaligned(dest + 8, decoded.AsUInt32().GetElement(2));
                 src += 16;
                 dest += 12;
             }

@@ -102,26 +102,15 @@ public class Nat256Test
                     FromBig(a).CopyTo(z, 0);
                     var carry = Nat256.Mul33DWordAdd(w, y64, z, 0);
                     (((BigInteger)carry << 256) + ToBig(z.AsSpan(0, 8))).Is(a + (((BigInteger)w + (BigInteger.One << 32)) * y64));
+
+                    // The same at a non-zero offset; the words around the value stay untouched.
+                    Array.Fill(z, 0xA5A5A5A5);
+                    FromBig(a).CopyTo(z, 4);
+                    carry = Nat256.Mul33DWordAdd(w, y64, z, 4);
+                    (((BigInteger)carry << 256) + ToBig(z.AsSpan(4, 8))).Is(a + (((BigInteger)w + (BigInteger.One << 32)) * y64));
+                    z.AsSpan(0, 4).IndexOfAnyExcept(0xA5A5A5A5).Is(-1);
+                    z.AsSpan(12, 4).IndexOfAnyExcept(0xA5A5A5A5).Is(-1);
                 }
-            }
-        }
-    }
-
-    [Fact]
-    public void MultiplyHigh_MatchesBigInteger()
-    {
-        var rng = new Random(15);
-        var values = new List<ulong> { 0, 1, 2, uint.MaxValue, 1UL << 32, (1UL << 63) - 1, 1UL << 63, ulong.MaxValue - 1, ulong.MaxValue };
-        for (var i = 0; i < 100; i++)
-        {
-            values.Add((ulong)rng.NextInt64(long.MinValue, long.MaxValue));
-        }
-
-        foreach (var a in values)
-        {
-            foreach (var b in values)
-            {
-                Nat.MultiplyHigh(a, b).Is((ulong)(((BigInteger)a * b) >> 64));
             }
         }
     }

@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.Arm;
 using System.Runtime.Intrinsics.X86;
 
 namespace Arc.Crypto;
@@ -45,6 +46,11 @@ public class Adler32 : IHash
 
     /// <inheritdoc/>
     public bool IsCryptographic => false;
+
+    /// <summary>
+    /// Gets a value indicating whether the 128-bit path (SSSE3 on x86, AdvSimd on Arm) is available.
+    /// </summary>
+    internal static bool IsVector128Supported => Ssse3.IsSupported || AdvSimd.IsSupported;
 
     /// <summary>
     /// Calculates the Adler-32 checksum of the input.
@@ -149,14 +155,14 @@ public class Adler32 : IHash
     }
 
     /// <summary>
-    /// SSSE3 implementation processing 16-byte blocks; the remaining bytes go to <see cref="UpdateScalar(uint, ReadOnlySpan{byte})"/>.
+    /// SSSE3 or AdvSimd implementation processing 16-byte blocks; the remaining bytes go to <see cref="UpdateScalar(uint, ReadOnlySpan{byte})"/>.
     /// </summary>
     /// <param name="adler">The running checksum.</param>
     /// <param name="input">The input data.</param>
     /// <returns>The updated checksum.</returns>
     internal static uint UpdateVector128(uint adler, ReadOnlySpan<byte> input)
     {
-        Debug.Assert(Ssse3.IsSupported, "SSSE3 is required.");
+        Debug.Assert(IsVector128Supported, "SSSE3 or AdvSimd is required.");
 
         const int BlockSize = 16;
         var s1 = adler & 0xFFFF;
@@ -164,9 +170,6 @@ public class Adler32 : IHash
         ref byte source = ref MemoryMarshal.GetReference(input);
         var length = (nuint)input.Length;
 
-        // Byte j of a block is added to s2 (BlockSize - j) times within the block.
-        var taps = Vector128.Create(16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, (sbyte)1);
-        var ones = Vector128<short>.One;
         while (length >= BlockSize)
         {
             var blocks = (length < NMax ? length : NMax) / BlockSize;
@@ -180,8 +183,8 @@ public class Adler32 : IHash
             {
                 var bytes = Vector128.LoadUnsafe(ref source);
                 vps += vs1;
-                vs1 += Sse2.SumAbsoluteDifferences(bytes, Vector128<byte>.Zero).AsUInt32();
-                vs2 += Sse2.MultiplyAddAdjacent(Ssse3.MultiplyAddAdjacent(bytes, taps), ones).AsUInt32();
+                vs1 = AddBytes(vs1, bytes);
+                vs2 = AddWeightedBytes(vs2, bytes);
                 source = ref Unsafe.Add(ref source, BlockSize);
             }
             while (--blocks > 0);
@@ -251,11 +254,42 @@ public class Adler32 : IHash
         {
             return UpdateVector256(adler, input);
         }
-        else if (Ssse3.IsSupported && input.Length >= 16)
+        else if (IsVector128Supported && input.Length >= 16)
         {
             return UpdateVector128(adler, input);
         }
 
         return UpdateScalar(adler, input);
+    }
+
+    // Adds the 16 bytes to the lanes of sum; only the total over the lanes is meaningful.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<uint> AddBytes(Vector128<uint> sum, Vector128<byte> bytes)
+    {
+        if (Ssse3.IsSupported)
+        {
+            return sum + Sse2.SumAbsoluteDifferences(bytes, Vector128<byte>.Zero).AsUInt32();
+        }
+        else
+        {
+            return AdvSimd.AddPairwiseWideningAndAdd(sum, AdvSimd.AddPairwiseWidening(bytes));
+        }
+    }
+
+    // Like AddBytes, but byte j is added (16 - j) times: that is how often it enters s2 within the block.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<uint> AddWeightedBytes(Vector128<uint> sum, Vector128<byte> bytes)
+    {
+        var taps = Vector128.Create((byte)16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1);
+        if (Ssse3.IsSupported)
+        {
+            return sum + Sse2.MultiplyAddAdjacent(Ssse3.MultiplyAddAdjacent(bytes, taps.AsSByte()), Vector128<short>.One).AsUInt32();
+        }
+        else
+        {
+            var products = AdvSimd.MultiplyWideningLower(bytes.GetLower(), taps.GetLower());
+            products = AdvSimd.MultiplyWideningUpperAndAdd(products, bytes, taps); // At most 255 * (16 + 8) per lane.
+            return AdvSimd.AddPairwiseWideningAndAdd(sum, products);
+        }
     }
 }

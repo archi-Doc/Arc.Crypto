@@ -12,6 +12,8 @@ namespace Test;
 
 public class HashTest
 {
+    private delegate void SpanHash(ReadOnlySpan<byte> input, Span<byte> output);
+
     [Fact]
     public void TestXxHash3()
     {
@@ -435,6 +437,35 @@ public class HashTest
             this.TestHashAlgorithmWrapperSpan_do(sha2_256, buffer, System.Security.Cryptography.SHA256.HashData(buffer));
             this.TestHashAlgorithmWrapperSpan_do(sha2_384, buffer, System.Security.Cryptography.SHA384.HashData(buffer));
             this.TestHashAlgorithmWrapperSpan_do(sha2_512, buffer, System.Security.Cryptography.SHA512.HashData(buffer));
+        }
+    }
+
+    /// <summary>
+    /// The output may overlap the input: it is written only after the whole input has been read.
+    /// </summary>
+    [Fact]
+    public void OutputMayOverlapInput()
+    {
+        foreach (var (hash, size) in new (SpanHash Hash, int Size)[]
+        {
+            (Blake2B.Get256Span, 32), (Blake2B.Get512Span, 64), (Blake3.Get256Span, 32),
+            (Sha2Helper.Get256Span, 32), (Sha2Helper.Get384Span, 48), (Sha2Helper.Get512Span, 64), (Sha2Helper.Get512SpanLibsodium, 64),
+            (Sha3Helper.Get256Span, 32), (Sha3Helper.Get384Span, 48), (Sha3Helper.Get512Span, 64),
+        })
+        {
+            foreach (var length in new[] { size, 200, 5_000 })
+            {
+                var data = new byte[length];
+                new Random(length).NextBytes(data);
+                var expected = new byte[size];
+                hash(data, expected);
+                foreach (var offset in new[] { 0, (length - size) / 2, length - size })
+                {
+                    var buffer = data.ToArray();
+                    hash(buffer, buffer.AsSpan(offset, size));
+                    buffer.AsSpan(offset, size).SequenceEqual(expected).IsTrue();
+                }
+            }
         }
     }
 

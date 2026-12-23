@@ -316,7 +316,7 @@ public class ChecksumTest
     private static void CheckAdler32Paths(uint expected, uint start, ReadOnlySpan<byte> span, int offset)
     {
         Check(expected, Adler32.UpdateScalar(start, span), $"scalar from {start:X8}", offset, span.Length);
-        if (Ssse3.IsSupported)
+        if (Adler32.IsVector128Supported)
         {
             Check(expected, Adler32.UpdateVector128(start, span), $"Vector128 from {start:X8}", offset, span.Length);
         }
