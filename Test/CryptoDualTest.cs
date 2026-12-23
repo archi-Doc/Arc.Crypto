@@ -2,6 +2,7 @@
 
 using System;
 using System.Linq;
+using System.Numerics;
 using System.Security.Cryptography;
 using Arc.Crypto;
 using Xunit;
@@ -149,6 +150,41 @@ public class CryptoDualTest
             var copy = source.ToArray();
             copy[index] ^= mask;
             return copy;
+        }
+    }
+
+    [Fact]
+    public void ExceptionalPointsConvertToSmallOrderPoints()
+    {
+        // u = (1 + y) / (1 - y) and y = (u - 1) / (u + 1), where the inverse of zero is zero.
+        var p = (BigInteger.One << 255) - 19;
+        foreach (var (y, u) in new (BigInteger Y, BigInteger U)[]
+        {
+            (0, 1), (1, 0), (p - 1, 0), (p, 1), (p + 1, 0),
+        })
+        {
+            var box = new byte[32];
+            CryptoDual.ConvertSignPublicKeyToBox(ToLittleEndian(y), box);
+            box[31] &= 0x7F; // Bit 255 only carries the sign.
+            new BigInteger(box, isUnsigned: true).Is(u);
+        }
+
+        foreach (var (u, y) in new (BigInteger U, BigInteger Y)[]
+        {
+            (0, p - 1), (1, 0), (p - 1, 0),
+        })
+        {
+            var sign = new byte[32];
+            CryptoDual.ConvertBoxPublicKeyToSign(ToLittleEndian(u), sign);
+            sign[31] &= 0x7F;
+            new BigInteger(sign, isUnsigned: true).Is(y);
+        }
+
+        static byte[] ToLittleEndian(BigInteger value)
+        {
+            var bytes = new byte[32];
+            value.TryWriteBytes(bytes, out _, isUnsigned: true).IsTrue();
+            return bytes;
         }
     }
 

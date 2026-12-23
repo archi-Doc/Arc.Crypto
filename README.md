@@ -1,6 +1,6 @@
 # Arc.Crypto
 
-Arc.Crypto is a .NET 10 library of cryptographic primitives, fast hashes, random number generators, and encoders. It focuses on span-based, allocation-free APIs and uses hardware acceleration where available.
+Arc.Crypto is a .NET 11 library of cryptographic primitives, fast hashes, random number generators, and encoders. It focuses on span-based, allocation-free APIs and uses hardware acceleration where available.
 
 | Area | Implementations |
 | --- | --- |
@@ -38,7 +38,7 @@ dotnet add package Arc.Crypto
 using Arc.Crypto;
 ```
 
-The package targets .NET 10 and depends on `Arc.Collections` and `libsodium`.
+The package targets .NET 11 and depends on `Arc.Collections` and `libsodium`.
 
 ## Platforms and native libraries
 
@@ -57,7 +57,7 @@ Hardware acceleration is selected at run time:
 | --- | --- | --- |
 | AEGIS-256 / AEGIS-128L, `AegisRandom` | x86 AES-NI, ARMv8 AES | Table-based software AES |
 | CRC-32 | x86 PCLMULQDQ (256-bit where available), ARM64 PMULL and CRC32 instructions | Slicing-by-8 tables |
-| Adler-32 | AVX2, SSSE3 | Scalar |
+| Adler-32 | AVX2, SSSE3, AdvSimd | Scalar |
 | xxHash3 | AVX2, Vector128 (SSE2, AdvSimd) | Scalar |
 | `FastBase64`, `FastBase64Url` | Encode and decode: AVX2, SSSE3 + SSE4.1. Encode only: BCL vectorized encoder on other Vector128 hardware such as ARM64 | Scalar |
 | `Base32Sort` (`Default`, `Table`) | SSSE3, AdvSimd | Table lookups |
@@ -299,16 +299,15 @@ dotnet build Arc.Crypto.slnx -c Release
 dotnet test --project Test/Test.csproj -c Release --no-build
 ```
 
-The tests use known-answer vectors (RFC 8032, the BLAKE3 test vectors, Google's FarmHash self-test, the AEGIS draft), cross-checks against the BCL, `System.IO.Hashing`, and libsodium, malformed and boundary inputs, overlapping buffers, authentication failures, and managed-allocation regressions. To exercise the portable code paths, repeat the test run with these environment variables (CI does the same). `DOTNET_EnableHWIntrinsic=0` works on every architecture; the other switches apply to x86/x64 (on ARM64, use `DOTNET_EnableArm64Aes=0` and `DOTNET_EnableArm64Crc32=0`).
+The tests use known-answer vectors (RFC 8032, the BLAKE3 test vectors, Google's FarmHash self-test, the AEGIS draft), cross-checks against the BCL, `System.IO.Hashing`, and libsodium, malformed and boundary inputs, overlapping buffers, authentication failures, and managed-allocation regressions. To exercise the portable code paths, repeat the test run with these environment variables (CI does the same). `DOTNET_EnableHWIntrinsic=0` works on every architecture; the other switches apply to x86/x64 (on ARM64, use `DOTNET_EnableArm64Aes=0` and `DOTNET_EnableArm64Crc32=0`). The BCL Base64 encoding path runs only on ARM64, where the default test run covers it.
 
 | Variable | Paths exercised |
 | --- | --- |
 | `DOTNET_EnableHWIntrinsic=0` | Scalar code everywhere |
 | `DOTNET_EnableAVX2=0` | SSSE3 / Vector128 paths |
-| `DOTNET_EnableSSE42=0` | BCL Base64 encoding path |
 | `DOTNET_EnableAES=0` | Software AES (AEGIS) and table-based CRC-32 |
 
-One test needs about 3 GB of memory and runs only on request: `dotnet Test/bin/Release/net10.0/Test.dll -method Test.FastBase64EncodeTest.EncodeToCharsAroundTwoToTheThirtyChars -explicit only`.
+One test needs about 3 GB of memory and runs only on request: `dotnet Test/bin/Release/net11.0/Test.dll -method Test.FastBase64EncodeTest.EncodeToCharsAroundTwoToTheThirtyChars -explicit only`.
 
 Benchmarks use BenchmarkDotNet:
 

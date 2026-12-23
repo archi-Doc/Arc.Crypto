@@ -328,6 +328,46 @@ public class FastBase64DecodeTest
         }
     }
 
+    /// <summary>
+    /// Decodes every length up to 300 bytes into the middle of a larger buffer, and rejects one invalid character in the
+    /// last block; the bytes around the output are never touched, although the SIMD loops store whole vectors.
+    /// </summary>
+    /// <param name="url"><see langword="true"/> for <see cref="FastBase64Url"/>.</param>
+    [Theory]
+    [MemberData(nameof(Alphabets))]
+    public void EveryLengthStaysInsideTheOutput(bool url)
+    {
+        const int Margin = 40;
+        var rng = new Random(300);
+        var buffer = new byte[300 + (Margin * 2)];
+        for (var length = 0; length <= 300; length++)
+        {
+            var expected = new byte[length];
+            rng.NextBytes(expected);
+            var text = url ? FastBase64Url.EncodeToString(expected) : FastBase64.EncodeToString(expected);
+            Check(text, true);
+            if (length > 0)
+            {
+                Check(text.Insert(text.Length - Math.Min(text.Length, 2 + (length % 16)), "!").Remove(text.Length), false);
+            }
+
+            void Check(string input, bool valid)
+            {
+                foreach (var utf16 in new[] { false, true })
+                {
+                    buffer.AsSpan().Fill(Marker);
+                    var output = buffer.AsSpan(Margin, length);
+                    var success = utf16 ? TryDecode(url, input.AsSpan(), output, out var written) : TryDecode(url, Encoding.ASCII.GetBytes(input), output, out written);
+                    Assert.True(success == valid, input);
+                    written.Is(valid ? length : 0);
+                    Assert.True(!valid || output.SequenceEqual(expected), input);
+                    buffer.AsSpan(0, Margin).IndexOfAnyExcept(Marker).Is(-1);
+                    buffer.AsSpan(Margin + length).IndexOfAnyExcept(Marker).Is(-1);
+                }
+            }
+        }
+    }
+
     [Theory]
     [MemberData(nameof(Alphabets))]
     public void DecodeIntoSpanReturnsLengthOrThrows(bool url)

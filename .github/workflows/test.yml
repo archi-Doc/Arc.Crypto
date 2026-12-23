@@ -14,7 +14,7 @@ jobs:
     - name: Setup .NET Core
       uses: actions/setup-dotnet@v6
       with:
-        dotnet-version: 10.0.x
+        dotnet-version: 11.0.x
     - name: Install dependencies
       run: dotnet restore
     - name: Build
@@ -29,36 +29,32 @@ jobs:
       env:
         DOTNET_EnableAVX2: '0'
       run: dotnet test --project Test/Test.csproj -c Release --no-build
-    - name: Test without SSSE3 and SSE4 (BCL Base64 encoding path)
-      env:
-        DOTNET_EnableSSE42: '0'
-      run: dotnet test --project Test/Test.csproj -c Release --no-build
     - name: Test without AES and PCLMULQDQ (software AEGIS, table CRC-32)
       env:
         DOTNET_EnableAES: '0'
       run: dotnet test --project Test/Test.csproj -c Release --no-build
     - name: Install coverage tool
-      run: dotnet tool install --tool-path ./artifacts/tools dotnet-coverage --version 18.11.0
+      run: dotnet tool install --tool-path ./artifacts/tools dotnet-coverage --version 18.12.0
     - name: Collect coverage
-      run: ./artifacts/tools/dotnet-coverage collect -s Test/coverage.config -f cobertura -o artifacts/coverage/coverage.cobertura.xml dotnet Test/bin/Release/net10.0/Test.dll
+      run: ./artifacts/tools/dotnet-coverage collect -s Test/coverage.config -f cobertura -o artifacts/coverage/coverage.cobertura.xml dotnet Test/bin/Release/net11.0/Test.dll
     - name: Upload coverage
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: code-coverage
         path: artifacts/coverage/coverage.cobertura.xml
 
-  # Runs the ARM backends (AdvSimd, ARM AES) and the linux-arm64 native assets.
+  # Runs the ARM backends (AdvSimd, ARM AES), the BCL Base64 encoding path and the linux-arm64 native assets.
   build-arm64:
     name: Build and Test (linux-arm64)
 
     runs-on: ubuntu-24.04-arm
 
     steps:
-    - uses: actions/checkout@v5
+    - uses: actions/checkout@v7
     - name: Setup .NET Core
-      uses: actions/setup-dotnet@v5
+      uses: actions/setup-dotnet@v6
       with:
-        dotnet-version: 10.0.x
+        dotnet-version: 11.0.x
     - name: Install dependencies
       run: dotnet restore
     - name: Build
@@ -87,11 +83,11 @@ jobs:
       AOT_PACKAGE_VERSION: 1.0.0-aot-validation.${{ github.run_id }}.${{ github.run_attempt }}
 
     steps:
-    - uses: actions/checkout@v5
+    - uses: actions/checkout@v7
     - name: Setup .NET Core
-      uses: actions/setup-dotnet@v5
+      uses: actions/setup-dotnet@v6
       with:
-        dotnet-version: 10.0.x
+        dotnet-version: 11.0.x
     - name: Install Native AOT prerequisites
       if: runner.os == 'Linux'
       run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev

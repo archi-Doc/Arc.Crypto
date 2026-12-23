@@ -206,6 +206,7 @@ public class Secp256r1Curve : ECCurveBase
         ulong f2 = ((z1 >> 40) | (z2 << 24)) & M52;
         ulong f3 = ((z2 >> 28) | (z3 << 36)) & M52;
         ulong f4 = z3 >> 16;
+        ulong hi, lo;
 
         do
         {
@@ -216,89 +217,109 @@ public class Secp256r1Curve : ECCurveBase
             f4 <<= 6;
 
             // ---- column 0 and its reduction ----
-            ulong q = (f0 * f0) >> 12;
-            ulong c1 = Nat.MultiplyHigh(f0, f0);
+            hi = Math.BigMul(f0, f0, out lo);
+            ulong q = lo >> 12;
+            ulong c1 = hi;
             ulong t = f0 << 1;
-            c1 += (t * f1) >> 12;
-            ulong c2 = Nat.MultiplyHigh(t, f1);
+            hi = Math.BigMul(t, f1, out lo);
+            c1 += lo >> 12;
+            ulong c2 = hi;
             c1 += (q << 44) & M52;
             c2 += q >> 8;
             ulong c3 = (q << 36) & M52;
             ulong c4 = q >> 16;
             q <<= 12;
-            c4 += (q * P4) >> 12;
-            ulong c5 = Nat.MultiplyHigh(q, P4);
+            hi = Math.BigMul(q, P4, out lo);
+            c4 += lo >> 12;
+            ulong c5 = hi;
 
             // ---- column 1 ----
-            c2 += (t * f2) >> 12;
-            c3 += Nat.MultiplyHigh(t, f2);
-            c2 += (f1 * f1) >> 12;
-            c3 += Nat.MultiplyHigh(f1, f1);
+            hi = Math.BigMul(t, f2, out lo);
+            c2 += lo >> 12;
+            c3 += hi;
+            hi = Math.BigMul(f1, f1, out lo);
+            c2 += lo >> 12;
+            c3 += hi;
             q = c1 & M52;
             c2 += (c1 >> 52) + ((q << 44) & M52);
             c3 += q >> 8;
             c4 += (q << 36) & M52;
             c5 += q >> 16;
             q <<= 12;
-            c5 += (q * P4) >> 12;
-            ulong c6 = Nat.MultiplyHigh(q, P4);
+            hi = Math.BigMul(q, P4, out lo);
+            c5 += lo >> 12;
+            ulong c6 = hi;
 
             // ---- column 2 ----
-            c3 += (t * f3) >> 12;
-            c4 += Nat.MultiplyHigh(t, f3);
+            hi = Math.BigMul(t, f3, out lo);
+            c3 += lo >> 12;
+            c4 += hi;
             ulong u = f1 << 1;
-            c3 += (u * f2) >> 12;
-            c4 += Nat.MultiplyHigh(u, f2);
+            hi = Math.BigMul(u, f2, out lo);
+            c3 += lo >> 12;
+            c4 += hi;
             q = c2 & M52;
             c3 += (c2 >> 52) + ((q << 44) & M52);
             c4 += q >> 8;
             c5 += (q << 36) & M52;
             c6 += q >> 16;
             q <<= 12;
-            c6 += (q * P4) >> 12;
-            ulong c7 = Nat.MultiplyHigh(q, P4);
+            hi = Math.BigMul(q, P4, out lo);
+            c6 += lo >> 12;
+            ulong c7 = hi;
 
             // ---- column 3 ----
-            c4 += (t * f4) >> 12;
-            c5 += Nat.MultiplyHigh(t, f4);
-            c4 += (u * f3) >> 12;
-            c5 += Nat.MultiplyHigh(u, f3);
-            c4 += (f2 * f2) >> 12;
-            c5 += Nat.MultiplyHigh(f2, f2);
+            hi = Math.BigMul(t, f4, out lo);
+            c4 += lo >> 12;
+            c5 += hi;
+            hi = Math.BigMul(u, f3, out lo);
+            c4 += lo >> 12;
+            c5 += hi;
+            hi = Math.BigMul(f2, f2, out lo);
+            c4 += lo >> 12;
+            c5 += hi;
             q = c3 & M52;
             c4 += (c3 >> 52) + ((q << 44) & M52);
             c5 += q >> 8;
             c6 += (q << 36) & M52;
             c7 += q >> 16;
             q <<= 12;
-            c7 += (q * P4) >> 12;
-            ulong c8 = Nat.MultiplyHigh(q, P4);
+            hi = Math.BigMul(q, P4, out lo);
+            c7 += lo >> 12;
+            ulong c8 = hi;
 
             // ---- column 4 ----
-            c5 += (u * f4) >> 12;
-            c6 += Nat.MultiplyHigh(u, f4);
+            hi = Math.BigMul(u, f4, out lo);
+            c5 += lo >> 12;
+            c6 += hi;
             t = f2 << 1;
-            c5 += (t * f3) >> 12;
-            c6 += Nat.MultiplyHigh(t, f3);
+            hi = Math.BigMul(t, f3, out lo);
+            c5 += lo >> 12;
+            c6 += hi;
             q = c4 & M52;
             c5 += (c4 >> 52) + ((q << 44) & M52);
             c6 += q >> 8;
             c7 += (q << 36) & M52;
             c8 += q >> 16;
             q <<= 12;
-            c8 += (q * P4) >> 12;
-            ulong c9 = Nat.MultiplyHigh(q, P4);
+            hi = Math.BigMul(q, P4, out lo);
+            c8 += lo >> 12;
+            ulong c9 = hi;
 
             // ---- columns 6 to 9 of the square ----
-            c6 += (t * f4) >> 12;
-            c7 += Nat.MultiplyHigh(t, f4);
-            c6 += (f3 * f3) >> 12;
-            c7 += Nat.MultiplyHigh(f3, f3);
+            hi = Math.BigMul(t, f4, out lo);
+            c6 += lo >> 12;
+            c7 += hi;
+            hi = Math.BigMul(f3, f3, out lo);
+            c6 += lo >> 12;
+            c7 += hi;
             t = f3 << 1;
-            c7 += (t * f4) >> 12;
-            c8 += Nat.MultiplyHigh(t, f4);
-            c8 += (f4 * f4) >> 12;
-            c9 += Nat.MultiplyHigh(f4, f4);
+            hi = Math.BigMul(t, f4, out lo);
+            c7 += lo >> 12;
+            c8 += hi;
+            hi = Math.BigMul(f4, f4, out lo);
+            c8 += lo >> 12;
+            c9 += hi;
 
             f0 = c5 & M52;
             f1 = (c6 & M52) + (c5 >> 52);
@@ -317,8 +338,9 @@ public class Secp256r1Curve : ECCurveBase
             f2 = f3 + ((q << 36) & M52);
             f3 = f4 + (q >> 16);
             q <<= 12;
-            f3 += (q * P4) >> 12;
-            f4 = Nat.MultiplyHigh(q, P4);
+            hi = Math.BigMul(q, P4, out lo);
+            f3 += lo >> 12;
+            f4 = hi;
         }
 
         f1 += f0 >> 52;

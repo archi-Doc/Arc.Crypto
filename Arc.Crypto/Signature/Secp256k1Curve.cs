@@ -211,6 +211,7 @@ public class Secp256k1Curve : ECCurveBase
         ulong f2 = ((x1 >> 40) | (x2 << 24)) & M52;
         ulong f3 = ((x2 >> 28) | (x3 << 36)) & M52;
         ulong f4 = x3 >> 16;
+        ulong hi, lo;
 
         do
         {
@@ -222,60 +223,80 @@ public class Secp256k1Curve : ECCurveBase
 
             // ---- columns 4 to 9 of the square, all below 2^55 ----
             ulong t = f0 << 1;
-            ulong c4 = (t * f4) >> 12;
-            ulong c5 = Nat.MultiplyHigh(t, f4);
+            hi = Math.BigMul(t, f4, out lo);
+            ulong c4 = lo >> 12;
+            ulong c5 = hi;
             t = f1 << 1;
-            c4 += (t * f3) >> 12;
-            c5 += Nat.MultiplyHigh(t, f3);
-            c4 += (f2 * f2) >> 12;
-            c5 += Nat.MultiplyHigh(f2, f2);
-            c5 += (t * f4) >> 12;
-            ulong c6 = Nat.MultiplyHigh(t, f4);
+            hi = Math.BigMul(t, f3, out lo);
+            c4 += lo >> 12;
+            c5 += hi;
+            hi = Math.BigMul(f2, f2, out lo);
+            c4 += lo >> 12;
+            c5 += hi;
+            hi = Math.BigMul(t, f4, out lo);
+            c5 += lo >> 12;
+            ulong c6 = hi;
             t = f2 << 1;
-            c5 += (t * f3) >> 12;
-            c6 += Nat.MultiplyHigh(t, f3);
-            c6 += (t * f4) >> 12;
-            ulong c7 = Nat.MultiplyHigh(t, f4);
-            c6 += (f3 * f3) >> 12;
-            c7 += Nat.MultiplyHigh(f3, f3);
+            hi = Math.BigMul(t, f3, out lo);
+            c5 += lo >> 12;
+            c6 += hi;
+            hi = Math.BigMul(t, f4, out lo);
+            c6 += lo >> 12;
+            ulong c7 = hi;
+            hi = Math.BigMul(f3, f3, out lo);
+            c6 += lo >> 12;
+            c7 += hi;
             t = f3 << 1;
-            c7 += (t * f4) >> 12;
-            ulong c8 = Nat.MultiplyHigh(t, f4);
-            c8 += (f4 * f4) >> 12;
-            ulong c9 = Nat.MultiplyHigh(f4, f4);
+            hi = Math.BigMul(t, f4, out lo);
+            c7 += lo >> 12;
+            ulong c8 = hi;
+            hi = Math.BigMul(f4, f4, out lo);
+            c8 += lo >> 12;
+            ulong c9 = hi;
 
             // ---- fold columns 5 to 9 (multiples of 2^260) into columns 0 to 5; f4 serves as column 5 ----
             c9 <<= 8;
-            c4 += (Fold * c9) >> 12;
-            f4 = Nat.MultiplyHigh(Fold, c9);
+            hi = Math.BigMul(Fold, c9, out lo);
+            c4 += lo >> 12;
+            f4 = hi;
             c8 <<= 8;
-            c4 += Nat.MultiplyHigh(Fold, c8);
-            ulong c3 = (Fold * c8) >> 12;
+            hi = Math.BigMul(Fold, c8, out lo);
+            c4 += hi;
+            ulong c3 = lo >> 12;
             c7 <<= 8;
-            c3 += Nat.MultiplyHigh(Fold, c7);
-            ulong c2 = (Fold * c7) >> 12;
+            hi = Math.BigMul(Fold, c7, out lo);
+            c3 += hi;
+            ulong c2 = lo >> 12;
             c6 <<= 8;
-            c2 += Nat.MultiplyHigh(Fold, c6);
-            ulong c1 = (Fold * c6) >> 12;
+            hi = Math.BigMul(Fold, c6, out lo);
+            c2 += hi;
+            ulong c1 = lo >> 12;
             c5 <<= 8;
-            c1 += Nat.MultiplyHigh(Fold, c5);
-            ulong c0 = (Fold * c5) >> 12;
+            hi = Math.BigMul(Fold, c5, out lo);
+            c1 += hi;
+            ulong c0 = lo >> 12;
 
             // ---- columns 0 to 3 of the square ----
-            c0 += (f0 * f0) >> 12;
-            c1 += Nat.MultiplyHigh(f0, f0);
+            hi = Math.BigMul(f0, f0, out lo);
+            c0 += lo >> 12;
+            c1 += hi;
             t = f0 << 1;
-            c1 += (t * f1) >> 12;
-            c2 += Nat.MultiplyHigh(t, f1);
-            c2 += (t * f2) >> 12;
-            c3 += Nat.MultiplyHigh(t, f2);
-            c3 += (t * f3) >> 12;
-            c4 += Nat.MultiplyHigh(t, f3);
-            c2 += (f1 * f1) >> 12;
-            c3 += Nat.MultiplyHigh(f1, f1);
+            hi = Math.BigMul(t, f1, out lo);
+            c1 += lo >> 12;
+            c2 += hi;
+            hi = Math.BigMul(t, f2, out lo);
+            c2 += lo >> 12;
+            c3 += hi;
+            hi = Math.BigMul(t, f3, out lo);
+            c3 += lo >> 12;
+            c4 += hi;
+            hi = Math.BigMul(f1, f1, out lo);
+            c2 += lo >> 12;
+            c3 += hi;
             t = f1 << 1;
-            c3 += (t * f2) >> 12;
-            c4 += Nat.MultiplyHigh(t, f2);
+            hi = Math.BigMul(t, f2, out lo);
+            c3 += lo >> 12;
+            c4 += hi;
 
             // ---- fold the bits above 2^256: t < 2^33, and t * C = t * 0x3D1 + t * 2^32 ----
             t = (f4 << 4) + (c4 >> 48);

@@ -66,6 +66,24 @@ public class AllocationTest
     }
 
     [Fact]
+    public void EmptyBase32ArraysDoNotAllocate()
+    {
+        var converter = Base32Sort.Table;
+        for (var i = 0; i < 100; i++)
+        {
+            converter.FromBytesToUtf8([]);
+            converter.FromStringToByteArray([]);
+            converter.FromUtf8ToByteArray([]);
+        }
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var length = converter.FromBytesToUtf8([]).Length + converter.FromStringToByteArray([]).Length + converter.FromUtf8ToByteArray([]).Length;
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal(0, length);
+        Assert.Equal(0, allocated);
+    }
+
+    [Fact]
     public void PasswordStringSpanOverloadDoesNotAllocateAfterWarmup()
     {
         var cipher = new byte[PasswordEncryption.SaltSize + PasswordEncryption.TagSize];

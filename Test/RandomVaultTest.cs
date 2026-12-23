@@ -308,6 +308,57 @@ public class RandomVaultTest
     }
 
     [Fact]
+    public void GeneratorExceptionsDoNotRepeatOrCorruptTheStream()
+    {
+        var generator = new SerialNumberGenerator();
+        var fail = false;
+        var vault = new RandomVault(
+            x =>
+            {
+                if (fail)
+                {
+                    throw new InvalidOperationException();
+                }
+
+                generator.NextBytes(x);
+            },
+            32);
+
+        var reference = new byte[vault.BufferSize * 3];
+        generator.NextBytes(reference);
+        generator.Reset();
+
+        // The first refill fails.
+        fail = true;
+        Assert.Throws<InvalidOperationException>(() => vault.NextUInt64());
+        Assert.Throws<InvalidOperationException>(() => vault.NextBytes(new byte[8]));
+        Assert.Throws<InvalidOperationException>(() => vault.NextBytes(new byte[1_000]));
+        fail = false;
+
+        // NextUInt64 keeps the buffered bytes if the refill fails.
+        var head = new byte[vault.BufferSize - 3];
+        for (var i = 0; i < head.Length; i += 32)
+        {
+            vault.NextBytes(head.AsSpan(i, Math.Min(32, head.Length - i)));
+        }
+
+        head.AsSpan().SequenceEqual(reference.AsSpan(0, head.Length)).IsTrue();
+        fail = true;
+        Assert.Throws<InvalidOperationException>(() => vault.NextUInt64());
+        fail = false;
+        vault.NextUInt64().Is(MemoryMarshal.Read<ulong>(reference.AsSpan(head.Length)));
+
+        // NextBytes discards the buffered bytes it already copied; the stream then continues with new bytes.
+        var position = head.Length + sizeof(ulong);
+        var rest = (vault.BufferSize * 2) - position - 5;
+        vault.NextBytes(new byte[rest]);
+        fail = true;
+        Assert.Throws<InvalidOperationException>(() => vault.NextBytes(new byte[8]));
+        fail = false;
+        vault.NextUInt64().Is(MemoryMarshal.Read<ulong>(reference.AsSpan(vault.BufferSize * 2)));
+    }
+
+    [Fact]
     public void SharedVaultsAreUsableAndStable()
     {
         Assert.Same(RandomVault.Aegis, RandomVault.Default);

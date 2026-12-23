@@ -187,11 +187,13 @@ internal static class Aegis256x86
         ciphertext.CopyTo(pad);
         ref byte padRef = ref MemoryMarshal.GetReference(pad);
         var t = Unsafe.ReadUnaligned<Vector128<byte>>(ref padRef);
-        Unsafe.WriteUnaligned(ref padRef, t ^ z);
+        t ^= z;
+        Unsafe.WriteUnaligned(ref padRef, t);
         pad[..ciphertext.Length].CopyTo(plaintext);
 
-        pad[ciphertext.Length..].Clear();
-        Update(ref s0, ref s1, ref s2, ref s3, ref s4, ref s5, Unsafe.ReadUnaligned<Vector128<byte>>(ref padRef));
+        // The bytes after the message are key stream; the state is updated with zeros in their place.
+        t &= Vector128.LessThan(Vector128<byte>.Indices, Vector128.Create((byte)ciphertext.Length));
+        Update(ref s0, ref s1, ref s2, ref s3, ref s4, ref s5, t);
         CryptographicOperations.ZeroMemory(pad);
     }
 
