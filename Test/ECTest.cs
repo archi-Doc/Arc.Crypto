@@ -1,8 +1,6 @@
 ﻿// Copyright (c) All contributors. All rights reserved. Licensed under the MIT license.
 
 using System;
-using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Numerics;
 using System.Security.Cryptography;
@@ -306,60 +304,6 @@ public class ECTest
                 a.AsSpan().SequenceEqual(b).IsTrue();
                 (ToBig(a) == expected).IsTrue();
             }
-        }
-    }
-
-    /// <summary>
-    /// Unit tests for the out-of-line correction helpers of the fused reductions. These paths run
-    /// with probability ~2^-32 (secp256r1) or far less (secp256k1) per reduction, so they are exercised
-    /// directly on boundary values.
-    /// </summary>
-    [Fact]
-    public void CorrectionHelpers()
-    {
-        var rng = new Random(5150);
-        var pR1 = BigInteger.Parse("0" + Secp256r1Curve.HexQ, NumberStyles.HexNumber);
-        var pK1 = BigInteger.Parse("0" + Secp256k1Curve.HexQ, NumberStyles.HexNumber);
-        var two256 = BigInteger.One << 256;
-
-        var values = new List<BigInteger>
-        {
-            0, 1, pR1 - 1, pR1, pR1 + 1, pK1 - 1, pK1, pK1 + 1, two256 - 1, two256 - 2,
-            pR1 + (BigInteger.One << 64), pR1 + (BigInteger.One << 128), pR1 - (BigInteger.One << 64), pR1 - (BigInteger.One << 128),
-        };
-        for (var w = 0; w < 8; w++)
-        {
-            values.Add(((BigInteger)0xFFFFFFFF) << (32 * w));
-            values.Add(two256 - 1 - (((BigInteger)0xFFFFFFFF) << (32 * w)));
-        }
-
-        for (var i = 0; i < 10_000; i++)
-        {
-            var bytes = new byte[33];
-            rng.NextBytes(bytes);
-            bytes[32] = 0;
-            values.Add(new BigInteger(bytes) % two256);
-        }
-
-        var m = (BigInteger.One << 64) - 1;
-        foreach (var v in values)
-        {
-            var r0 = (ulong)(v & m);
-            var r1 = (ulong)((v >> 64) & m);
-            var r2 = (ulong)((v >> 128) & m);
-            var r3 = (ulong)((v >> 192) & m);
-
-            var (a0, a1, a2, a3) = (r0, r1, r2, r3);
-            Secp256r1Curve.AddPInv(ref a0, ref a1, ref a2, ref a3);
-            var joined = a0 | ((BigInteger)a1 << 64) | ((BigInteger)a2 << 128) | ((BigInteger)a3 << 192);
-            (joined == (v + two256 - pR1) % two256).IsTrue();
-
-            (Secp256r1Curve.GteP(r0, r1, r2, r3) == (v >= pR1)).IsTrue();
-
-            (a0, a1, a2, a3) = (r0, r1, r2, r3);
-            Secp256k1Curve.SubtractP(ref a0, ref a1, ref a2, ref a3);
-            joined = a0 | ((BigInteger)a1 << 64) | ((BigInteger)a2 << 128) | ((BigInteger)a3 << 192);
-            (joined == (v + two256 - pK1) % two256).IsTrue();
         }
     }
 

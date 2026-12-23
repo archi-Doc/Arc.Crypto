@@ -56,10 +56,12 @@ Hardware acceleration is selected at run time:
 | Feature | Accelerated paths | Fallback |
 | --- | --- | --- |
 | AEGIS-256 / AEGIS-128L, `AegisRandom` | x86 AES-NI, ARMv8 AES | Table-based software AES |
-| CRC-32 | x86 PCLMULQDQ, ARM64 PMULL and CRC32 instructions | Slicing-by-8 tables |
+| CRC-32 | x86 PCLMULQDQ (256-bit where available), ARM64 PMULL and CRC32 instructions | Slicing-by-8 tables |
 | Adler-32 | AVX2, SSSE3 | Scalar |
 | xxHash3 | AVX2, Vector128 (SSE2, AdvSimd) | Scalar |
 | `FastBase64`, `FastBase64Url` | Encode and decode: AVX2, SSSE3 + SSE4.1. Encode only: BCL vectorized encoder on other Vector128 hardware such as ARM64 | Scalar |
+| `Base32Sort` (`Default`, `Table`) | SSSE3, AdvSimd | Table lookups |
+| `MersenneTwister` | `Vector<T>` (AVX2, SSE2, AdvSimd) | Scalar |
 
 The software AES fallback is not constant-time and may leak key material through cache-timing side channels. It is used only without hardware AES, for example on WASM, RISC-V, ARM cores without crypto extensions, or with `DOTNET_EnableAES=0` (x86/x64) or `DOTNET_EnableArm64Aes=0` (ARM64).
 

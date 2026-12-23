@@ -68,7 +68,7 @@ public ref struct Ed25519ph
         }
 
         this.EnsureInitialized();
-        LibsodiumInterops.crypto_sign_ed25519ph_final_create(ref this, signature, out var signatureLength, secretKey);
+        LibsodiumInterops.crypto_sign_ed25519ph_final_create(ref this, signature, out _, secretKey);
         LibsodiumInterops.crypto_sign_ed25519ph_init(ref this);
     }
 

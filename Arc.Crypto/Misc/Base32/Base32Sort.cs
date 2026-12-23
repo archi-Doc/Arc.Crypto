@@ -28,7 +28,7 @@ public static class Base32Sort
     public static readonly IBase32Converter Reference;
 
     /// <summary>
-    /// An unrolled, pointer-based converter that handles five bytes (eight characters) per step.
+    /// An unrolled, pointer-based converter that handles five bytes (eight characters) per step, or ten bytes (sixteen characters) with SSSE3 or AdvSimd.
     /// </summary>
     public static readonly IBase32Converter Table;
 

@@ -1,6 +1,7 @@
 // Copyright (c) All contributors. All rights reserved. Licensed under the MIT license.
 
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Threading.Tasks;
@@ -75,6 +76,55 @@ public class Sha2HelperTest
         });
     }
 
+    [Theory]
+    [InlineData(256, true)] // The calculation throws.
+    [InlineData(512, false)] // TryComputeHash returns false because the output is too short for this algorithm.
+    [InlineData(128, false)] // TryComputeHash succeeds but writes too few bytes.
+    public void FailedCalculationDoesNotReturnTheInstanceToThePool(int hashBits, bool throws)
+    {
+        const int Failures = 3;
+        var failing = new List<FailingHash>();
+        var working = 0;
+        var pool = new ObjectPool<HashAlgorithm>(() =>
+        {
+            if (failing.Count == Failures)
+            {
+                working++;
+                return SHA256.Create();
+            }
+
+            failing.Add(new FailingHash(hashBits, throws));
+            return failing[^1];
+        });
+
+        var output = new byte[32];
+        for (var i = 1; i <= Failures; i++)
+        {
+            if (throws)
+            {
+                Assert.Throws<InvalidOperationException>(() => Sha2Helper.ComputeHash(pool, "abc"u8, output, 32));
+            }
+            else
+            {
+                Assert.Throws<CryptographicException>(() => Sha2Helper.ComputeHash(pool, "abc"u8, output, 32));
+            }
+
+            // The failed instance is disposed, and the next call gets a new one.
+            failing.Count.Is(i);
+            failing[^1].IsDisposed.IsTrue();
+        }
+
+        // A successful calculation returns its instance, which is then reused.
+        for (var i = 0; i < 3; i++)
+        {
+            output.AsSpan().Clear();
+            Sha2Helper.ComputeHash(pool, "abc"u8, output, 32);
+            Assert.Equal(SHA256.HashData("abc"u8), output);
+        }
+
+        working.Is(1);
+    }
+
     private static void AssertSpan(byte[] expected, ReadOnlySpan<byte> input, SpanHash hash)
     {
         // The output may be longer than the hash; the trailing bytes must stay unchanged.
@@ -100,4 +150,37 @@ public class Sha2HelperTest
     }
 
     private static byte[] ToBytes(params ulong[] words) => MemoryMarshal.AsBytes(words.AsSpan()).ToArray();
+
+    private sealed class FailingHash : HashAlgorithm
+    {
+        private readonly bool throws;
+
+        public FailingHash(int hashBits, bool throws)
+        {
+            this.HashSizeValue = hashBits;
+            this.throws = throws;
+        }
+
+        public bool IsDisposed { get; private set; }
+
+        public override void Initialize()
+        {
+        }
+
+        protected override void HashCore(byte[] array, int ibStart, int cbSize)
+        {
+            if (this.throws)
+            {
+                throw new InvalidOperationException("The hash provider failed.");
+            }
+        }
+
+        protected override byte[] HashFinal() => new byte[this.HashSizeValue / 8];
+
+        protected override void Dispose(bool disposing)
+        {
+            this.IsDisposed = true;
+            base.Dispose(disposing);
+        }
+    }
 }

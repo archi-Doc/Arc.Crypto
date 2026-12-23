@@ -7,6 +7,113 @@ namespace Test;
 
 public class AegisValidationTest
 {
+    private delegate void EncryptFunc(Span<byte> ciphertext, ReadOnlySpan<byte> plaintext, ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> key, ReadOnlySpan<byte> associatedData, int tagSize);
+
+    private delegate bool DecryptFunc(Span<byte> plaintext, ReadOnlySpan<byte> ciphertext, ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> key, ReadOnlySpan<byte> associatedData, int tagSize);
+
+    [Theory]
+    [InlineData(16)]
+    [InlineData(32)]
+    public void TagEqualsDetectsEveryBit(int length)
+    {
+        var expected = new byte[length];
+        new Xoshiro256StarStar((ulong)length).NextBytes(expected);
+        var tag = (byte[])expected.Clone();
+        AES.TagEquals(tag, expected).IsTrue();
+        for (var bit = 0; bit < length * 8; bit++)
+        {
+            tag[bit / 8] ^= (byte)(1 << (bit % 8));
+            AES.TagEquals(tag, expected).IsFalse();
+            AES.TagEquals(expected, tag).IsFalse();
+            tag[bit / 8] ^= (byte)(1 << (bit % 8));
+        }
+
+        // The same difference in every 64-bit word must not cancel out.
+        for (var i = 0; i < length; i += sizeof(ulong))
+        {
+            tag[i] ^= 1;
+        }
+
+        AES.TagEquals(tag, expected).IsFalse();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EveryFlippedBitIsRejected(bool small)
+    {
+        // Flips every bit of the ciphertext, the tag, the associated data, the nonce and the key, on the dispatched and the portable path.
+        var random = new Xoshiro256StarStar(small ? 128UL : 256UL);
+        var key = new byte[small ? 16 : 32];
+        var nonce = new byte[key.Length];
+        var ad = new byte[37]; // Whole blocks and a partial block, for the associated data and for the message.
+        var message = new byte[77];
+        random.NextBytes(key);
+        random.NextBytes(nonce);
+        random.NextBytes(ad);
+        random.NextBytes(message);
+        var output = new byte[message.Length];
+
+        foreach (var (encrypt, decrypt) in Backends(small))
+        {
+            foreach (var tagSize in new[] { 16, 32, })
+            {
+                var cipher = new byte[message.Length + tagSize];
+                encrypt(cipher, message, nonce, key, ad, tagSize);
+                foreach (var target in new[] { cipher, ad, nonce, key, })
+                {
+                    for (var bit = 0; bit < target.Length * 8; bit++)
+                    {
+                        target[bit / 8] ^= (byte)(1 << (bit % 8));
+                        output.AsSpan().Fill(0xA5);
+                        decrypt(output, cipher, nonce, key, ad, tagSize).IsFalse();
+                        output.AsSpan().ContainsAnyExcept((byte)0).IsFalse(); // The unauthenticated plaintext is erased.
+                        target[bit / 8] ^= (byte)(1 << (bit % 8));
+                    }
+                }
+
+                decrypt(output, cipher, nonce, key, ad, tagSize).IsTrue();
+                Assert.Equal(message, output);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InPlaceMatchesSeparateBuffers(bool small)
+    {
+        // The source span is the destination span; the lengths cover several blocks and every partial block.
+        var random = new Xoshiro256StarStar(small ? 1281UL : 2561UL);
+        var key = new byte[small ? 16 : 32];
+        var nonce = new byte[key.Length];
+        var ad = new byte[20];
+        random.NextBytes(key);
+        random.NextBytes(nonce);
+        random.NextBytes(ad);
+
+        for (var length = 0; length <= 200; length++)
+        {
+            var message = new byte[length];
+            random.NextBytes(message);
+            byte[]? expected = null;
+            foreach (var (encrypt, decrypt) in Backends(small))
+            {
+                var cipher = new byte[length + 16];
+                encrypt(cipher, message, nonce, key, ad, 16);
+                expected ??= cipher;
+                Assert.Equal(expected, cipher); // The two backends agree.
+
+                var buffer = new byte[length + 16];
+                message.CopyTo(buffer, 0);
+                encrypt(buffer, buffer.AsSpan(0, length), nonce, key, ad, 16);
+                Assert.Equal(cipher, buffer);
+                decrypt(buffer.AsSpan(0, length), buffer, nonce, key, ad, 16).IsTrue();
+                Assert.Equal(message, buffer.AsSpan(0, length).ToArray());
+            }
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -94,6 +201,21 @@ public class AegisValidationTest
                     ad[0] ^= 1;
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// The path selected for this machine and the portable path.
+    /// </summary>
+    private static (EncryptFunc Encrypt, DecryptFunc Decrypt)[] Backends(bool small)
+    {
+        if (small)
+        {
+            return [(Aegis128L.Encrypt, Aegis128L.TryDecrypt), (Aegis128LSoft.Encrypt, Aegis128LSoft.Decrypt)];
+        }
+        else
+        {
+            return [(Aegis256.Encrypt, Aegis256.TryDecrypt), (Aegis256Soft.Encrypt, Aegis256Soft.Decrypt)];
         }
     }
 }

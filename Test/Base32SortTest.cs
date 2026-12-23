@@ -280,6 +280,79 @@ public class Base32SortTest
         }
     }
 
+    /// <summary>
+    /// The table converter handles sixteen characters at once where possible; every length mixes whole blocks and the rest differently.
+    /// </summary>
+    [Fact]
+    public void TableMatchesReferenceForEveryLength()
+    {
+        var random = new Xoshiro256StarStar(32);
+        for (var length = 0; length <= 120; length++)
+        {
+            for (var round = 0; round < 8; round++)
+            {
+                var source = new byte[length];
+                random.NextBytes(source);
+                var text = Base32Sort.Reference.FromBytesToString(source);
+                Base32Sort.Table.FromBytesToString(source).Is(text);
+                var utf8 = Base32Sort.Table.FromBytesToUtf8(source);
+                System.Text.Encoding.ASCII.GetString(utf8).Is(text);
+
+                Base32Sort.Table.FromStringToByteArray(text).AsSpan().SequenceEqual(source).IsTrue();
+                Base32Sort.Table.FromStringToByteArray(text.ToLowerInvariant()).AsSpan().SequenceEqual(source).IsTrue();
+                Base32Sort.Table.FromUtf8ToByteArray(utf8).AsSpan().SequenceEqual(source).IsTrue();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Puts every character at every position of a text that is long enough for two vector blocks, one scalar block and a rest.
+    /// </summary>
+    [Fact]
+    public void EveryCharacterDecodesLikeTheReferenceAtEveryPosition()
+    {
+        const string Valid = "0123456789ABCEFGHJKMNPQRSTUVWXYZabcefghjkmnpqrs";
+        var expected = new byte[Base32Sort.GetDecodedLength(Valid.Length)];
+        var actual = new byte[expected.Length];
+        var chars = Valid.ToCharArray();
+        var utf8 = System.Text.Encoding.ASCII.GetBytes(Valid);
+        for (var position = 0; position < chars.Length; position++)
+        {
+            for (var c = 0; c <= 0x17F; c++)
+            {
+                CheckChar(position, (char)c);
+            }
+
+            for (var b = 0; b <= byte.MaxValue; b++)
+            {
+                utf8[position] = (byte)b;
+                Check(Base32Sort.Reference.FromUtf8ToSpan(utf8, expected, out var expectedWritten), expectedWritten, Base32Sort.Table.FromUtf8ToSpan(utf8, actual, out var actualWritten), actualWritten);
+            }
+
+            utf8[position] = (byte)Valid[position];
+        }
+
+        // Every other UTF-16 code unit once; the low byte alone would often be a valid character.
+        for (var c = 0x180; c <= char.MaxValue; c++)
+        {
+            CheckChar(c % chars.Length, (char)c);
+        }
+
+        void CheckChar(int position, char c)
+        {
+            chars[position] = c;
+            Check(Base32Sort.Reference.FromStringToSpan(chars, expected, out var expectedWritten), expectedWritten, Base32Sort.Table.FromStringToSpan(chars, actual, out var actualWritten), actualWritten);
+            chars[position] = Valid[position];
+        }
+
+        void Check(bool expectedResult, int expectedWritten, bool actualResult, int actualWritten)
+        {
+            actualResult.Is(expectedResult);
+            actualWritten.Is(expectedWritten);
+            actual.AsSpan(0, actualWritten).SequenceEqual(expected.AsSpan(0, expectedWritten)).IsTrue();
+        }
+    }
+
     [Fact]
     public void FailedDecodingDoesNotWritePastTheDecodedLength()
     {

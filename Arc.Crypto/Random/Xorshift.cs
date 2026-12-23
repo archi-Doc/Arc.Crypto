@@ -83,7 +83,7 @@ public class Xorshift : RandomUInt64Base
     /// Initializes a new instance of the <see cref="Xorshift"/> class.<br/>
     /// The generator is initialized with the seed 88172645463325252UL.
     /// </summary>
-    public unsafe Xorshift()
+    public Xorshift()
         : this(0)
     {
     }
@@ -92,7 +92,7 @@ public class Xorshift : RandomUInt64Base
     /// Initializes a new instance of the <see cref="Xorshift"/> class with the specified seed.
     /// </summary>
     /// <param name="seed">The initial state. Zero is replaced with 88172645463325252.</param>
-    public unsafe Xorshift(ulong seed)
+    public Xorshift(ulong seed)
     {
         if (seed == 0)
         {
@@ -110,11 +110,12 @@ public class Xorshift : RandomUInt64Base
     /// <returns>A random 64-bit unsigned integer.</returns>
     public override ulong NextUInt64()
     {
-        this.seed ^= this.seed << 13;
-        this.seed ^= this.seed >> 7;
-        this.seed ^= this.seed << 17;
-
-        return this.seed;
+        var x = this.seed;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        this.seed = x;
+        return x;
     }
 
     private ulong seed;

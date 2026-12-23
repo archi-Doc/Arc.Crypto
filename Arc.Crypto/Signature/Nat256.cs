@@ -270,10 +270,7 @@ internal abstract class Nat256
     /// doubled by a 1-bit shift across the accumulator, then the four diagonal squares are added.
     /// Ten MULX in total (on x64 each <see cref="UInt128"/> product is a single MULX plus ADD/ADC).<br/>
     /// Little-endian only: eight little-endian 32-bit words are reinterpreted in place as four
-    /// little-endian 64-bit limbs.<br/>
-    /// The curve classes repeat this body verbatim inside their fused square-and-reduce loops;
-    /// helper extraction is deliberately avoided because address-taken <c>out</c> parameters defeat
-    /// register promotion in RyuJIT (measured ~9% slower). Keep the copies in sync.
+    /// little-endian 64-bit limbs.
     /// </summary>
     private static void Square64(ReadOnlySpan<uint> x, Span<uint> zz)
     {

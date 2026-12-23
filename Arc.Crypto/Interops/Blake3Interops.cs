@@ -1,16 +1,11 @@
 ﻿// Copyright (c) All contributors. All rights reserved. Licensed under the MIT license.
 
 using System;
-using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Loader;
-using System.Text;
-using System.Threading.Tasks;
-using System.Xml.Linq;
 
 namespace Arc.Crypto;
 
@@ -74,9 +69,6 @@ internal static unsafe partial class Blake3Interops
 
     [DllImport(Name, CallingConvention = CallingConvention.Cdecl, EntryPoint = "blake3_finalize_xof")]
     public static extern void blake3_finalize_xof_preemptive(void* hasher, void* ptr, void* size);
-
-    [DllImport(Name, CallingConvention = CallingConvention.Cdecl)]
-    public static extern void blake3_finalize_seek_xof(void* hasher, ulong offset, void* ptr, void* size);
 
     [UnconditionalSuppressMessage("SingleFile", "IL3000:Avoid accessing Assembly file path when publishing as a single file", Justification = "An empty location falls back to AppContext.BaseDirectory.")]
     internal static nint ResolveBundledLibrary(Assembly assembly, string libraryName)

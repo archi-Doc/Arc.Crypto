@@ -333,6 +333,31 @@ public class ECElementTest
 
     [Theory]
     [MemberData(nameof(CurveNames))]
+    public void ElementSquareN_MatchesModPow_ForEveryRunLength(string curveName)
+    {
+        // The square root chains run up to 96 squarings without leaving the fused loop.
+        var curve = GetCurve(curveName);
+        var p = ToBig(curve.UIntQ);
+        var rng = new Random(9696);
+        var boundary = BoundaryValues(p);
+        var z = new uint[8];
+        for (var n = 1; n <= 256; n++)
+        {
+            foreach (var v in new[] { boundary[n % boundary.Count], RandomFieldElement(rng, p, saturate: true), RandomFieldElement(rng, p, saturate: false) })
+            {
+                var x = FromBig(v);
+                SquareN(curve, x, n, z);
+                ToBig(z).Is(BigInteger.ModPow(v, BigInteger.One << n, p));
+
+                // In place.
+                SquareN(curve, x, n, x);
+                x.Is(z);
+            }
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(CurveNames))]
     public void ElementSquareNSoft_MatchesFused(string curveName)
     {
         var curve = GetCurve(curveName);

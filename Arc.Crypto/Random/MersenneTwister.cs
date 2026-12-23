@@ -3,6 +3,7 @@
 #pragma warning disable SA1310 // Field names should not contain underscore
 
 using System;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -25,6 +26,9 @@ public class MersenneTwister : RandomUInt64Base
     private const ulong MATRIX_A = 0xB5026F5AA96619E9UL;
     private const ulong UM = 0xFFFFFFFF80000000UL;
     private const ulong LM = 0x7FFFFFFFUL;
+    private const ulong TemperB = 0x5555555555555555UL;
+    private const ulong TemperC = 0x71D67FFFEDA60000UL;
+    private const ulong TemperD = 0xFFF7EEE000000000UL;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="MersenneTwister"/> class.<br/>
@@ -154,8 +158,16 @@ public class MersenneTwister : RandomUInt64Base
     {
         while (destination.Length >= sizeof(ulong))
         {
-            Unsafe.WriteUnaligned(ref MemoryMarshal.GetReference(destination), this.NextCore());
-            destination = destination.Slice(sizeof(ulong));
+            if (this.mti >= NN)
+            {
+                this.Generate();
+            }
+
+            var source = this.mt.AsSpan(this.mti);
+            source = source.Slice(0, Math.Min(source.Length, destination.Length / sizeof(ulong)));
+            Temper(source, destination);
+            this.mti += source.Length;
+            destination = destination.Slice(source.Length * sizeof(ulong));
         }
 
         if (!destination.IsEmpty)
@@ -180,6 +192,74 @@ public class MersenneTwister : RandomUInt64Base
             return (uint)u;
         }
     }*/
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static ulong Temper(ulong x)
+    {
+        x ^= (x >> 29) & TemperB;
+        x ^= (x << 17) & TemperC;
+        x ^= (x << 37) & TemperD;
+        x ^= x >> 43;
+        return x;
+    }
+
+    private static void Temper(ReadOnlySpan<ulong> source, Span<byte> destination)
+    {// Tempers every source word and writes the results in native byte order.
+        ref var s = ref MemoryMarshal.GetReference(source);
+        ref var d = ref MemoryMarshal.GetReference(destination.Slice(0, source.Length * sizeof(ulong)));
+        nuint i = 0;
+        if (Vector.IsHardwareAccelerated)
+        {
+            var b = new Vector<ulong>(TemperB);
+            var c = new Vector<ulong>(TemperC);
+            var e = new Vector<ulong>(TemperD);
+            for (; i + (nuint)Vector<ulong>.Count <= (nuint)source.Length; i += (nuint)Vector<ulong>.Count)
+            {
+                var x = Vector.LoadUnsafe(ref s, i);
+                x ^= (x >>> 29) & b;
+                x ^= (x << 17) & c;
+                x ^= (x << 37) & e;
+                x ^= x >>> 43;
+                Unsafe.WriteUnaligned(ref Unsafe.Add(ref d, i * sizeof(ulong)), x);
+            }
+        }
+
+        for (; i < (nuint)source.Length; i++)
+        {
+            Unsafe.WriteUnaligned(ref Unsafe.Add(ref d, i * sizeof(ulong)), Temper(Unsafe.Add(ref s, i)));
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static ulong Twist(ulong upper, ulong lower, ulong other)
+    {
+        var x = (upper & UM) | (lower & LM);
+        return other ^ (x >> 1) ^ ((0UL - (x & 1)) & MATRIX_A);
+    }
+
+    private static void Twist(Span<ulong> state, ReadOnlySpan<ulong> other)
+    {// Twists state[i] with state[i + 1] and other[i] for every word of other; state is one word longer.
+        ref var s = ref MemoryMarshal.GetReference(state.Slice(0, other.Length + 1));
+        ref var o = ref MemoryMarshal.GetReference(other);
+        nuint i = 0;
+        if (Vector.IsHardwareAccelerated)
+        {
+            var um = new Vector<ulong>(UM);
+            var lm = new Vector<ulong>(LM);
+            var a = new Vector<ulong>(MATRIX_A);
+            for (; i + (nuint)Vector<ulong>.Count <= (nuint)other.Length; i += (nuint)Vector<ulong>.Count)
+            {
+                var x = (Vector.LoadUnsafe(ref s, i) & um) | (Vector.LoadUnsafe(ref s, i + 1) & lm);
+                x = Vector.LoadUnsafe(ref o, i) ^ (x >>> 1) ^ ((Vector<ulong>.Zero - (x & Vector<ulong>.One)) & a);
+                x.StoreUnsafe(ref s, i);
+            }
+        }
+
+        for (; i < (nuint)other.Length; i++)
+        {
+            Unsafe.Add(ref s, i) = Twist(Unsafe.Add(ref s, i), Unsafe.Add(ref s, i + 1), Unsafe.Add(ref o, i));
+        }
+    }
 
     private unsafe void Reset(ulong* seedArray, int seedLength)
     {
@@ -230,34 +310,16 @@ public class MersenneTwister : RandomUInt64Base
             this.Generate();
         }
 
-        var x = this.mt[this.mti++];
-        x ^= (x >> 29) & 0x5555555555555555UL;
-        x ^= (x << 17) & 0x71D67FFFEDA60000UL;
-        x ^= (x << 37) & 0xFFF7EEE000000000UL;
-        x ^= x >> 43;
-        return x;
+        return Temper(this.mt[this.mti++]);
     }
 
     private void Generate()
     {
-        var mt = this.mt.AsSpan(0, NN);
-        int i;
-        ulong x;
-        for (i = 0; i < NN - MM; i++)
-        {
-            x = (mt[i] & UM) | (mt[i + 1] & LM);
-            mt[i] = mt[i + MM] ^ (x >> 1) ^ ((0UL - (x & 1)) & MATRIX_A);
-        }
-
-        for (; i < NN - 1; i++)
-        {
-            x = (mt[i] & UM) | (mt[i + 1] & LM);
-            mt[i] = mt[i + (MM - NN)] ^ (x >> 1) ^ ((0UL - (x & 1)) & MATRIX_A);
-        }
-
-        x = (mt[NN - 1] & UM) | (mt[0] & LM);
-        mt[NN - 1] = mt[MM - 1] ^ (x >> 1) ^ ((0UL - (x & 1)) & MATRIX_A);
-
+        // The words of other are at least MM - 1 positions away from the word being written, so whole vectors can be processed at once.
+        var mt = this.mt.AsSpan();
+        Twist(mt.Slice(0, NN - MM + 1), mt.Slice(MM));
+        Twist(mt.Slice(NN - MM), mt.Slice(0, MM - 1));
+        mt[NN - 1] = Twist(mt[NN - 1], mt[0], mt[MM - 1]);
         this.mti = 0;
     }
 

@@ -76,7 +76,6 @@ internal static class Aegis256Arm
             pad.Clear();
             associatedData[adFull..].CopyTo(pad);
             Update(ref s0, ref s1, ref s2, ref s3, ref s4, ref s5, Unsafe.ReadUnaligned<Vector128<byte>>(ref MemoryMarshal.GetReference(pad)));
-            CryptographicOperations.ZeroMemory(pad);
         }
 
         var length = plaintext.Length;
@@ -99,7 +98,7 @@ internal static class Aegis256Arm
             tag = tag[..tagSize];
             Finalize(ref s0, ref s1, ref s2, ref s3, ref s4, ref s5, tag, (ulong)adLength, (ulong)length);
 
-            if (!CryptographicOperations.FixedTimeEquals(tag, ciphertext[^tagSize..]))
+            if (!AES.TagEquals(tag, ciphertext[^tagSize..]))
             {
                 CryptographicOperations.ZeroMemory(plaintext);
                 CryptographicOperations.ZeroMemory(tag);
@@ -169,10 +168,14 @@ internal static class Aegis256Arm
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void Dec(ref Vector128<byte> s0, ref Vector128<byte> s1, ref Vector128<byte> s2, ref Vector128<byte> s3, ref Vector128<byte> s4, ref Vector128<byte> s5, ref byte plaintext, ref byte ciphertext)
     {
-        var z = s1 ^ s4 ^ s5 ^ (s2 & s3);
-        var xi = Unsafe.ReadUnaligned<Vector128<byte>>(ref ciphertext) ^ z;
-        Unsafe.WriteUnaligned(ref plaintext, xi);
-        Update(ref s0, ref s1, ref s2, ref s3, ref s4, ref s5, xi);
+        // The message block is c ^ z. The key stream z depends on the state, so it is XORed into s0 last, which shortens
+        // the dependency chain between blocks: AesRound(s5, s0 ^ c ^ z) = AesRound(s5, s0 ^ c) ^ z.
+        // Within z, s1 comes last because z -> s0 -> s1 is the shortest dependency loop.
+        var z = s1 ^ (s4 ^ s5 ^ (s2 & s3));
+        var c = Unsafe.ReadUnaligned<Vector128<byte>>(ref ciphertext);
+        Unsafe.WriteUnaligned(ref plaintext, c ^ z);
+        Update(ref s0, ref s1, ref s2, ref s3, ref s4, ref s5, c);
+        s0 ^= z;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

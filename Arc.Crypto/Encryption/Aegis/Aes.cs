@@ -1,9 +1,15 @@
 ﻿// Copyright (c) All contributors. All rights reserved. Licensed under the MIT license.
 
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+
 namespace Arc.Crypto;
 
+#pragma warning disable SA1405 // Debug.Assert should provide message text
+
 /// <summary>
-/// Software AES round function and AEGIS constants.
+/// Software AES round function, AEGIS constants and tag verification.
 /// </summary>
 internal static class AES
 {
@@ -195,5 +201,28 @@ internal static class AES
         uint t3 = Te0[(byte)(s3 >> 24)] ^ Te1[(byte)(s0 >> 16)] ^ Te2[(byte)(s1 >> 8)] ^ Te3[(byte)s2] ^ xk3;
 
         return new UInt128(((ulong)t0 << 32) | t1, ((ulong)t2 << 32) | t3);
+    }
+
+    /// <summary>
+    /// Compares two authentication tags in constant time: the differences of all words are accumulated without branching,
+    /// and only the final result is tested.
+    /// </summary>
+    /// <param name="tag">The computed tag (16 or 32 bytes).</param>
+    /// <param name="expected">The received tag, of the same length as <paramref name="tag"/>.</param>
+    /// <returns><see langword="true"/> if the tags are equal; otherwise, <see langword="false"/>.</returns>
+    // CryptographicOperations.FixedTimeEquals is a byte loop excluded from JIT optimization, and it takes longer than
+    // the whole AEGIS processing of a short message. Not inlined, so that the comparison stays isolated from the callers.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static bool TagEquals(ReadOnlySpan<byte> tag, ReadOnlySpan<byte> expected)
+    {
+        Debug.Assert(tag.Length == expected.Length && tag.Length % sizeof(ulong) == 0);
+
+        ulong difference = 0;
+        for (var i = 0; i < tag.Length; i += sizeof(ulong))
+        {
+            difference |= MemoryMarshal.Read<ulong>(tag.Slice(i)) ^ MemoryMarshal.Read<ulong>(expected.Slice(i));
+        }
+
+        return difference == 0;
     }
 }

@@ -14,7 +14,8 @@ namespace Test;
 public class Ed25519InternalTest
 {
     private const ulong Limb51 = (1UL << 51) - 1;
-    private const ulong Limb53 = (1UL << 53) - 1;
+    private const ulong Limb54 = (1UL << 54) - 1;
+    private const ulong Limb63 = (1UL << 63) - 1;
 
     private static readonly BigInteger P = (BigInteger.One << 255) - 19;
     private static readonly BigInteger Two255 = BigInteger.One << 255;
@@ -100,20 +101,58 @@ public class Ed25519InternalTest
     }
 
     /// <summary>
-    /// <see cref="Ed25519Internal.fe25519_mul"/> on limbs up to 2^53, the bound every caller relies on, where the column sums
-    /// reach about 2^113 and the carries cross the 64-bit halves of the accumulators.
+    /// <see cref="Ed25519Internal.fe25519_mul"/> and the squarings on limbs up to 2^54, the documented bound,
+    /// where the 64-bit columns come closest to an overflow.
     /// </summary>
     [Fact]
-    public void Mul_MatchesBigInteger_UpToLimbBound()
+    public void MulSq_MatchBigInteger_UpToLimbBound()
     {
-        var rng = new Random(53);
+        var rng = new Random(54);
         for (var i = 0; i < 5_000; i++)
         {
-            var f = i == 0 ? new fe25519(Limb53, Limb53, Limb53, Limb53, Limb53) : RandomLimbs(rng);
-            var g = i < 2 ? new fe25519(Limb53, Limb53, Limb53, Limb53, Limb53) : RandomLimbs(rng);
+            var f = i == 0 ? new fe25519(Limb54, Limb54, Limb54, Limb54, Limb54) : RandomLimbs(rng, Limb54);
+            var g = i < 2 ? new fe25519(Limb54, Limb54, Limb54, Limb54, Limb54) : RandomLimbs(rng, Limb54);
             Ed25519Internal.fe25519_mul(out var h, ref f, ref g);
             CheckReducedLimbs(h);
             Mod(Value(h)).Is(Mod(Value(f) * Value(g)));
+
+            Ed25519Internal.fe25519_sq(out h, ref f);
+            CheckReducedLimbs(h);
+            Mod(Value(h)).Is(Mod(Value(f) * Value(f)));
+        }
+    }
+
+    [Fact]
+    public void SqN_MatchesModPow()
+    {
+        var rng = new Random(255);
+        for (var n = 1; n <= 260; n++)
+        {
+            var f = n == 1 ? new fe25519(Limb54, Limb54, Limb54, Limb54, Limb54) : RandomLimbs(rng, Limb54);
+            var expected = BigInteger.ModPow(Value(f), BigInteger.One << n, P);
+            Ed25519Internal.fe25519_sqn(out var h, ref f, n);
+            CheckReducedLimbs(h);
+            Mod(Value(h)).Is(expected);
+
+            // In place.
+            Ed25519Internal.fe25519_sqn(out f, ref f, n);
+            Value(f).Is(Value(h));
+        }
+    }
+
+    /// <summary>
+    /// <see cref="Ed25519Internal.fe25519_reduce"/> gives the canonical value for every limb below 2^63, the documented bound.
+    /// </summary>
+    [Fact]
+    public void Reduce_MatchesBigInteger_UpToLimbBound()
+    {
+        var rng = new Random(63);
+        for (var i = 0; i < 5_000; i++)
+        {
+            var f = i == 0 ? new fe25519(Limb63, Limb63, Limb63, Limb63, Limb63) : RandomLimbs(rng, Limb63);
+            Ed25519Internal.fe25519_reduce(out var h, ref f);
+            (h.h0 <= Limb51 && h.h1 <= Limb51 && h.h2 <= Limb51 && h.h3 <= Limb51 && h.h4 <= Limb51).IsTrue();
+            Value(h).Is(Mod(Value(f)));
         }
     }
 
@@ -207,8 +246,20 @@ public class Ed25519InternalTest
     private static void CheckReducedLimbs(in fe25519 h)
         => (h.h0 < (1UL << 52) && h.h1 < (1UL << 52) && h.h2 < (1UL << 52) && h.h3 < (1UL << 52) && h.h4 < (1UL << 52)).IsTrue();
 
-    private static fe25519 RandomLimbs(Random rng)
-        => new((ulong)rng.NextInt64() & Limb53, (ulong)rng.NextInt64() & Limb53, (ulong)rng.NextInt64() & Limb53, (ulong)rng.NextInt64() & Limb53, (ulong)rng.NextInt64() & Limb53);
+    /// <summary>
+    /// Creates limbs from 0 to <paramref name="mask"/>; about a third of them have one of these two extreme values.
+    /// </summary>
+    private static fe25519 RandomLimbs(Random rng, ulong mask)
+    {
+        return new(Next(), Next(), Next(), Next(), Next());
+
+        ulong Next() => rng.Next(6) switch
+        {
+            0 => 0,
+            1 => mask,
+            _ => (ulong)rng.NextInt64() & mask,
+        };
+    }
 
     private static BigInteger Value(in fe25519 f)
         => f.h0 + ((BigInteger)f.h1 << 51) + ((BigInteger)f.h2 << 102) + ((BigInteger)f.h3 << 153) + ((BigInteger)f.h4 << 204);
