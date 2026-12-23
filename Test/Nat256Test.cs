@@ -108,6 +108,25 @@ public class Nat256Test
     }
 
     [Fact]
+    public void MultiplyHigh_MatchesBigInteger()
+    {
+        var rng = new Random(15);
+        var values = new List<ulong> { 0, 1, 2, uint.MaxValue, 1UL << 32, (1UL << 63) - 1, 1UL << 63, ulong.MaxValue - 1, ulong.MaxValue };
+        for (var i = 0; i < 100; i++)
+        {
+            values.Add((ulong)rng.NextInt64(long.MinValue, long.MaxValue));
+        }
+
+        foreach (var a in values)
+        {
+            foreach (var b in values)
+            {
+                Nat.MultiplyHigh(a, b).Is((ulong)(((BigInteger)a * b) >> 64));
+            }
+        }
+    }
+
+    [Fact]
     public void NatCarryHelpers_MatchBigInteger()
     {
         foreach (var a in Values(new Random(14), 100))

@@ -180,6 +180,37 @@ public class MersenneTwisterTest
         a.NextUInt64().IsNot(b.NextUInt64());
     }
 
+    /// <summary>
+    /// The state is regenerated and tempered with vectors; compare several regenerations with a scalar port of mt19937-64.c.
+    /// </summary>
+    [Fact]
+    public void MatchesScalarReference()
+    {
+        const ulong Seed = 0x0123456789ABCDEFUL;
+        var expected = ReferenceSequence(Seed, 312 * 9);
+        var mt = new MersenneTwister(Seed);
+        foreach (var x in expected)
+        {
+            mt.NextUInt64().Is(x);
+        }
+
+        // One state holds 2496 bytes.
+        var expectedBytes = MemoryMarshal.AsBytes(expected.AsSpan());
+        var output = new byte[expectedBytes.Length];
+        foreach (var chunk in new[] { 8, 24, 32, 40, 2488, 2496, 2504, 5000, 22464 })
+        {
+            mt.Reset(Seed);
+            output.AsSpan().Clear();
+            var length = output.Length / chunk * chunk;
+            for (var i = 0; i < length; i += chunk)
+            {
+                mt.NextBytes(output.AsSpan(i, chunk));
+            }
+
+            output.AsSpan(0, length).SequenceEqual(expectedBytes.Slice(0, length)).IsTrue();
+        }
+    }
+
     [Fact]
     public void NextBytesMatchesBaseAlgorithm()
     {
@@ -231,6 +262,35 @@ public class MersenneTwisterTest
             mt.NextUInt64().Is(next);
             baseline.NextUInt64().Is(next);
         }
+    }
+
+    /// <summary>
+    /// init_genrand64() and genrand64_int64() of mt19937-64.c, regenerating each state word just before it is used.
+    /// </summary>
+    private static ulong[] ReferenceSequence(ulong seed, int count)
+    {
+        var mt = new ulong[312];
+        mt[0] = seed;
+        for (var i = 1; i < mt.Length; i++)
+        {
+            mt[i] = (6364136223846793005UL * (mt[i - 1] ^ (mt[i - 1] >> 62))) + (ulong)i;
+        }
+
+        var result = new ulong[count];
+        for (var n = 0; n < count; n++)
+        {
+            var i = n % 312;
+            var x = (mt[i] & 0xFFFFFFFF80000000UL) | (mt[(i + 1) % 312] & 0x7FFFFFFFUL);
+            mt[i] = mt[(i + 156) % 312] ^ (x >> 1) ^ ((x & 1) == 0 ? 0 : 0xB5026F5AA96619E9UL);
+
+            x = mt[i];
+            x ^= (x >> 29) & 0x5555555555555555UL;
+            x ^= (x << 17) & 0x71D67FFFEDA60000UL;
+            x ^= (x << 37) & 0xFFF7EEE000000000UL;
+            result[n] = x ^ (x >> 43);
+        }
+
+        return result;
     }
 
     /// <summary>

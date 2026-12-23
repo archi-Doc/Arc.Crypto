@@ -279,7 +279,7 @@ public unsafe struct Blake3Hasher : IDisposable
             ThrowNullReferenceException();
         }
 
-        var hash = default(Struct256);
+        Struct256 hash;
         Blake3Interops.blake3_finalize(this.hasher, &hash);
         return hash;
     }

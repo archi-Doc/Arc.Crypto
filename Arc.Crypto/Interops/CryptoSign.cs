@@ -166,7 +166,7 @@ public static class CryptoSign
             return;
         }
 
-        LibsodiumInterops.crypto_sign_ed25519_detached(signature64, out var signatureLength, message, (ulong)message.Length, secretKey64);
+        LibsodiumInterops.crypto_sign_ed25519_detached(signature64, out _, message, (ulong)message.Length, secretKey64);
     }
 
     /// <summary>

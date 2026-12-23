@@ -73,7 +73,6 @@ internal static class Aegis256Soft
             pad.Clear();
             associatedData[adFull..].CopyTo(pad);
             Update(ref s0, ref s1, ref s2, ref s3, ref s4, ref s5, ReadBigEndian(ref MemoryMarshal.GetReference(pad)));
-            CryptographicOperations.ZeroMemory(pad);
         }
 
         var length = plaintext.Length;
@@ -96,7 +95,7 @@ internal static class Aegis256Soft
             tag = tag[..tagSize];
             Finalize(ref s0, ref s1, ref s2, ref s3, ref s4, ref s5, tag, (ulong)adLength, (ulong)length);
 
-            if (!CryptographicOperations.FixedTimeEquals(tag, ciphertext[^tagSize..]))
+            if (!AES.TagEquals(tag, ciphertext[^tagSize..]))
             {
                 CryptographicOperations.ZeroMemory(plaintext);
                 CryptographicOperations.ZeroMemory(tag);

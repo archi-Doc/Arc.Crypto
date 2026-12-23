@@ -22,7 +22,7 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
     <PackageReference Include="System.IO.Hashing" Version="11.0.1" />
-    <PackageReference Include="Tinyhand" Version="0.148.1" />
+    <PackageReference Include="Tinyhand" Version="0.149.0" />
   </ItemGroup>
 
   <ItemGroup>

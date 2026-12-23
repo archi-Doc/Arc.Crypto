@@ -2,7 +2,6 @@
 
 using System;
 using System.Diagnostics;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace Arc.Crypto.EC;
@@ -80,11 +79,7 @@ public class Secp256k1Curve : ECCurveBase
 
     /// <inheritdoc/>
     public override void ElementSquare(ReadOnlySpan<uint> x, Span<uint> z)
-    {
-        scoped Span<uint> tmp = stackalloc uint[this.UIntLength * 2];
-        Nat256.Square(x, tmp);
-        Reduce(tmp, z);
-    }
+        => ElementSquareN(x, 1, z);
 
     /// <inheritdoc/>
     public override void ElementAdd(ReadOnlySpan<uint> x, ReadOnlySpan<uint> y, Span<uint> z)
@@ -99,7 +94,7 @@ public class Secp256k1Curve : ECCurveBase
     /// <inheritdoc/>
     public override void ElementMultiply(ReadOnlySpan<uint> x, ReadOnlySpan<uint> y, Span<uint> z)
     {
-        scoped Span<uint> tmp = stackalloc uint[this.UIntLength * 2];
+        scoped Span<uint> tmp = stackalloc uint[P256UIntLength * 2];
         Nat256.Mul(x, y, tmp);
         Reduce(tmp, z);
     }
@@ -113,9 +108,9 @@ public class Secp256k1Curve : ECCurveBase
             return true;
         }
 
-        scoped Span<uint> x2 = stackalloc uint[this.UIntLength];
-        scoped Span<uint> x3 = stackalloc uint[this.UIntLength];
-        scoped Span<uint> x6 = stackalloc uint[this.UIntLength];
+        scoped Span<uint> x2 = stackalloc uint[P256UIntLength];
+        scoped Span<uint> x3 = stackalloc uint[P256UIntLength];
+        scoped Span<uint> x6 = stackalloc uint[P256UIntLength];
 
         this.ElementSquare(x, x2);
         this.ElementMultiply(x2, x, x2);
@@ -129,16 +124,16 @@ public class Secp256k1Curve : ECCurveBase
         var x11 = x9;
         ElementSquareN(x9, 2, x11);
         this.ElementMultiply(x11, x2, x11);
-        scoped Span<uint> x22 = stackalloc uint[this.UIntLength];
+        scoped Span<uint> x22 = stackalloc uint[P256UIntLength];
         ElementSquareN(x11, 11, x22);
         this.ElementMultiply(x22, x11, x22);
         var x44 = x11;
         ElementSquareN(x22, 22, x44);
         this.ElementMultiply(x44, x22, x44);
-        scoped Span<uint> x88 = stackalloc uint[this.UIntLength];
+        scoped Span<uint> x88 = stackalloc uint[P256UIntLength];
         ElementSquareN(x44, 44, x88);
         this.ElementMultiply(x88, x44, x88);
-        scoped Span<uint> x176 = stackalloc uint[this.UIntLength];
+        scoped Span<uint> x176 = stackalloc uint[P256UIntLength];
         ElementSquareN(x88, 88, x176);
         this.ElementMultiply(x176, x88, x176);
         var x220 = x88;
@@ -185,6 +180,13 @@ public class Secp256k1Curve : ECCurveBase
     /// <summary>
     /// Computes <c>z = x^(2^n) mod p</c> by <paramref name="n"/> successive squarings.
     /// </summary>
+    /// <remarks>
+    /// The value stays in five registers of radix 2^52 across all rounds; memory is touched only on entry and exit.<br/>
+    /// The factors are shifted so that every partial product is <c>a * b * 2^12</c>, which splits at bit 52 of <c>a * b</c>:
+    /// the high word is <c>a * b / 2^52</c> and the low word shifted right by 12 is <c>a * b mod 2^52</c>.
+    /// The 64-bit columns collecting these halves have room for every sum, so there are no 128-bit sums and
+    /// a single parallel carry per round is enough.
+    /// </remarks>
     /// <param name="x">The field element, eight 32-bit words, least significant first.</param>
     /// <param name="n">The number of squarings; must be positive.</param>
     /// <param name="z">Receives the result. It may be the same span as <paramref name="x"/>.</param>
@@ -198,95 +200,113 @@ public class Secp256k1Curve : ECCurveBase
             return;
         }
 
-        // The value stays in four 64-bit registers across all n square-and-reduce rounds;
-        // memory is touched only on entry and exit. The square body is Nat256.Square64 and the
-        // reduction body is Reduce64, both pasted (see the comment in Reduce64 on why).
+        const ulong M52 = (1UL << 52) - 1;
+        const ulong M48 = (1UL << 48) - 1;
+        const ulong Fold = C << 8; // 2^260 mod p = C << 4, shifted by another 4 bits. The columns it multiplies are shifted by 8.
+
         ReadOnlySpan<ulong> xd = MemoryMarshal.Cast<uint, ulong>(x);
-        ulong r3 = xd[3], r2 = xd[2], r1 = xd[1], r0 = xd[0];
+        ulong x3 = xd[3], x2 = xd[2], x1 = xd[1], x0 = xd[0];
+        ulong f0 = x0 & M52;
+        ulong f1 = ((x0 >> 52) | (x1 << 12)) & M52;
+        ulong f2 = ((x1 >> 40) | (x2 << 24)) & M52;
+        ulong f3 = ((x2 >> 28) | (x3 << 36)) & M52;
+        ulong f4 = x3 >> 16;
 
         do
         {
-            // ---- square: (r0..r3) -> (q0..q7) ----
-            UInt128 c = (UInt128)r0 * r1;
-            ulong q1 = (ulong)c;
-            c >>= 64;
-            c += (UInt128)r0 * r2;
-            ulong q2 = (ulong)c;
-            c >>= 64;
-            c += (UInt128)r0 * r3;
-            ulong q3 = (ulong)c;
-            ulong q4 = (ulong)(c >> 64);
+            f0 <<= 6;
+            f1 <<= 6;
+            f2 <<= 6;
+            f3 <<= 6;
+            f4 <<= 6;
 
-            c = ((UInt128)r1 * r2) + q3;
-            q3 = (ulong)c;
-            c >>= 64;
-            c += ((UInt128)r1 * r3) + q4;
-            q4 = (ulong)c;
-            ulong q5 = (ulong)(c >> 64);
+            // ---- columns 4 to 9 of the square, all below 2^55 ----
+            ulong t = f0 << 1;
+            ulong c4 = (t * f4) >> 12;
+            ulong c5 = Nat.MultiplyHigh(t, f4);
+            t = f1 << 1;
+            c4 += (t * f3) >> 12;
+            c5 += Nat.MultiplyHigh(t, f3);
+            c4 += (f2 * f2) >> 12;
+            c5 += Nat.MultiplyHigh(f2, f2);
+            c5 += (t * f4) >> 12;
+            ulong c6 = Nat.MultiplyHigh(t, f4);
+            t = f2 << 1;
+            c5 += (t * f3) >> 12;
+            c6 += Nat.MultiplyHigh(t, f3);
+            c6 += (t * f4) >> 12;
+            ulong c7 = Nat.MultiplyHigh(t, f4);
+            c6 += (f3 * f3) >> 12;
+            c7 += Nat.MultiplyHigh(f3, f3);
+            t = f3 << 1;
+            c7 += (t * f4) >> 12;
+            ulong c8 = Nat.MultiplyHigh(t, f4);
+            c8 += (f4 * f4) >> 12;
+            ulong c9 = Nat.MultiplyHigh(f4, f4);
 
-            c = ((UInt128)r2 * r3) + q5;
-            q5 = (ulong)c;
-            ulong q6 = (ulong)(c >> 64);
+            // ---- fold columns 5 to 9 (multiples of 2^260) into columns 0 to 5; f4 serves as column 5 ----
+            c9 <<= 8;
+            c4 += (Fold * c9) >> 12;
+            f4 = Nat.MultiplyHigh(Fold, c9);
+            c8 <<= 8;
+            c4 += Nat.MultiplyHigh(Fold, c8);
+            ulong c3 = (Fold * c8) >> 12;
+            c7 <<= 8;
+            c3 += Nat.MultiplyHigh(Fold, c7);
+            ulong c2 = (Fold * c7) >> 12;
+            c6 <<= 8;
+            c2 += Nat.MultiplyHigh(Fold, c6);
+            ulong c1 = (Fold * c6) >> 12;
+            c5 <<= 8;
+            c1 += Nat.MultiplyHigh(Fold, c5);
+            ulong c0 = (Fold * c5) >> 12;
 
-            ulong q7 = q6 >> 63;
-            q6 = (q6 << 1) | (q5 >> 63);
-            q5 = (q5 << 1) | (q4 >> 63);
-            q4 = (q4 << 1) | (q3 >> 63);
-            q3 = (q3 << 1) | (q2 >> 63);
-            q2 = (q2 << 1) | (q1 >> 63);
-            q1 <<= 1;
+            // ---- columns 0 to 3 of the square ----
+            c0 += (f0 * f0) >> 12;
+            c1 += Nat.MultiplyHigh(f0, f0);
+            t = f0 << 1;
+            c1 += (t * f1) >> 12;
+            c2 += Nat.MultiplyHigh(t, f1);
+            c2 += (t * f2) >> 12;
+            c3 += Nat.MultiplyHigh(t, f2);
+            c3 += (t * f3) >> 12;
+            c4 += Nat.MultiplyHigh(t, f3);
+            c2 += (f1 * f1) >> 12;
+            c3 += Nat.MultiplyHigh(f1, f1);
+            t = f1 << 1;
+            c3 += (t * f2) >> 12;
+            c4 += Nat.MultiplyHigh(t, f2);
 
-            c = (UInt128)r0 * r0;
-            ulong q0 = (ulong)c;
-            c = (c >> 64) + q1;
-            q1 = (ulong)c;
-            c = ((UInt128)r1 * r1) + (ulong)(c >> 64) + q2;
-            q2 = (ulong)c;
-            c = (c >> 64) + q3;
-            q3 = (ulong)c;
-            c = ((UInt128)r2 * r2) + (ulong)(c >> 64) + q4;
-            q4 = (ulong)c;
-            c = (c >> 64) + q5;
-            q5 = (ulong)c;
-            c = ((UInt128)r3 * r3) + (ulong)(c >> 64) + q6;
-            q6 = (ulong)c;
-            q7 += (ulong)(c >> 64);
+            // ---- fold the bits above 2^256: t < 2^33, and t * C = t * 0x3D1 + t * 2^32 ----
+            t = (f4 << 4) + (c4 >> 48);
+            c0 += (t * PInv33) + ((t & 0xFFFFF) << 32);
+            c1 += t >> 20;
 
-            // ---- reduce: (q0..q7) -> (r0..r3) ----
-            UInt128 t = ((UInt128)q4 * C) + q0;
-            r0 = (ulong)t;
-            t >>= 64;
-            t += ((UInt128)q5 * C) + q1;
-            r1 = (ulong)t;
-            t >>= 64;
-            t += ((UInt128)q6 * C) + q2;
-            r2 = (ulong)t;
-            t >>= 64;
-            t += ((UInt128)q7 * C) + q3;
-            r3 = (ulong)t;
-            ulong r4 = (ulong)(t >> 64);
-
-            t = ((UInt128)r4 * C) + r0;
-            r0 = (ulong)t;
-            t = (t >> 64) + r1;
-            r1 = (ulong)t;
-            t = (t >> 64) + r2;
-            r2 = (ulong)t;
-            t = (t >> 64) + r3;
-            r3 = (ulong)t;
-
-            if ((t >> 64) != 0 || (r3 == ulong.MaxValue && r2 == ulong.MaxValue && r1 == ulong.MaxValue && r0 >= P0))
-            {
-                SubtractP(ref r0, ref r1, ref r2, ref r3);
-            }
+            f0 = c0 & M52;
+            f1 = (c1 & M52) + (c0 >> 52);
+            f2 = (c2 & M52) + (c1 >> 52);
+            f3 = (c3 & M52) + (c2 >> 52);
+            f4 = (c4 & M48) + (c3 >> 52);
         }
         while (--n > 0);
 
+        // Finish the carries. The value is now below 2^256 + 2^212, so subtracting p once is enough.
+        f2 += f1 >> 52;
+        f1 &= M52;
+        f3 += f2 >> 52;
+        f2 &= M52;
+        f4 += f3 >> 52;
+        f3 &= M52;
+
         Span<ulong> zd = MemoryMarshal.Cast<uint, ulong>(z);
-        zd[3] = r3;
-        zd[2] = r2;
-        zd[1] = r1;
-        zd[0] = r0;
+        zd[3] = (f3 >> 36) | (f4 << 16);
+        zd[2] = (f2 >> 24) | (f3 << 28);
+        zd[1] = (f1 >> 12) | (f2 << 40);
+        zd[0] = f0 | (f1 << 52);
+        if ((f4 >> 48) != 0 || (z[7] == P7 && Nat256.Gte(z, P)))
+        {
+            Nat.Add33To(8, PInv33, z);
+        }
     }
 
     /// <summary>
@@ -341,8 +361,6 @@ public class Secp256k1Curve : ECCurveBase
         ulong q3 = xd[3], q2 = xd[2], q1 = xd[1], q0 = xd[0];
 
         // First fold: z = lo + hi * c. No overflow: product + limb + carry stays far below 2^128.
-        // This body is repeated inside ElementSquareN; keep the copies in sync (helper extraction
-        // is avoided because address-taken out parameters defeat register promotion in RyuJIT).
         UInt128 t = ((UInt128)q4 * C) + q0;
         ulong z0 = (ulong)t;
         t >>= 64;
@@ -366,42 +384,21 @@ public class Secp256k1Curve : ECCurveBase
         t = (t >> 64) + z3;
         z3 = (ulong)t;
 
-        // At most one subtraction of p is needed. When the fold carried out of 2^256 the wrapped
-        // value is tiny, so the two conditions are mutually exclusive and a single correction suffices.
-        if ((t >> 64) != 0 || (z3 == ulong.MaxValue && z2 == ulong.MaxValue && z1 == ulong.MaxValue && z0 >= P0))
-        {
-            SubtractP(ref z0, ref z1, ref z2, ref z3);
-        }
-
         zd[3] = z3;
         zd[2] = z2;
         zd[1] = z1;
         zd[0] = z0;
-    }
 
-    /// <summary>
-    /// Subtracts <c>p</c> once, implemented as adding <c>2^256 - p</c> and discarding the carry out of 2^256.<br/>
-    /// Cold path: random inputs reach it with negligible probability (far below 2^-128), so it is kept out of line,
-    /// shared by <see cref="Reduce64"/> and <see cref="ElementSquareN"/>, and unit-tested directly.
-    /// </summary>
-    /// <param name="z0">Limb 0 (least significant).</param>
-    /// <param name="z1">Limb 1.</param>
-    /// <param name="z2">Limb 2.</param>
-    /// <param name="z3">Limb 3 (most significant).</param>
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    internal static void SubtractP(ref ulong z0, ref ulong z1, ref ulong z2, ref ulong z3)
-    {
-        UInt128 t = (UInt128)z0 + C;
-        z0 = (ulong)t;
-        t = (t >> 64) + z1;
-        z1 = (ulong)t;
-        t = (t >> 64) + z2;
-        z2 = (ulong)t;
-        z3 += (ulong)(t >> 64);
+        // At most one subtraction of p is needed. When the fold carried out of 2^256 the wrapped
+        // value is tiny, so the two conditions are mutually exclusive and a single correction suffices.
+        // Random inputs get here with negligible probability (far below 2^-128).
+        if ((t >> 64) != 0 || (z[7] == P7 && Nat256.Gte(z, P)))
+        {
+            Nat.Add33To(8, PInv33, z);
+        }
     }
 
     private const ulong C = 0x1000003D1UL; // 2^256 - p
-    private const ulong P0 = 0xFFFFFFFEFFFFFC2FUL; // lowest 64-bit limb of p; the upper three are all ones.
 
     /// <summary>
     /// Portable 32-bit word reduction, used on big-endian platforms.

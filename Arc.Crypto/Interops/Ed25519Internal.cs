@@ -1,6 +1,7 @@
 ﻿// Copyright (c) All contributors. All rights reserved. Licensed under the MIT license.
 
 using System.Buffers.Binary;
+using Arc.Crypto.EC;
 
 #pragma warning disable SA1310 // Field names should not contain underscore
 #pragma warning disable SA1307 // Accessible fields should begin with upper-case letter
@@ -63,10 +64,10 @@ internal static partial class Ed25519Internal
     /// Reduces a field element to its canonical form: the value is below <c>p</c> and every limb is below 2^51.
     /// </summary>
     /// <param name="h">Receives the reduced field element.</param>
-    /// <param name="f">The field element to reduce.</param>
+    /// <param name="f">The field element to reduce; every limb must be below 2^63 so that the carries fit in 64 bits.</param>
     public static void fe25519_reduce(out fe25519 h, ref fe25519 f)
     {// checked
-        UInt128 t0, t1, t2, t3, t4;
+        ulong t0, t1, t2, t3, t4;
 
         t0 = f.h0;
         t1 = f.h1;
@@ -125,11 +126,11 @@ internal static partial class Ed25519Internal
         t3 &= Mask;
         t4 &= Mask;
 
-        h.h0 = (ulong)t0;
-        h.h1 = (ulong)t1;
-        h.h2 = (ulong)t2;
-        h.h3 = (ulong)t3;
-        h.h4 = (ulong)t4;
+        h.h0 = t0;
+        h.h1 = t1;
+        h.h2 = t2;
+        h.h3 = t3;
+        h.h4 = t4;
     }
 
     /// <summary>
@@ -182,212 +183,175 @@ internal static partial class Ed25519Internal
     /// <summary>
     /// Computes <c>h = f^2</c>.
     /// </summary>
-    /// <param name="h">Receives the square.</param>
-    /// <param name="f">The operand.</param>
+    /// <param name="h">Receives the square; every limb is below 2^52.</param>
+    /// <param name="f">The operand; every limb must be below 2^54.</param>
     public static void fe25519_sq(out fe25519 h, ref fe25519 f)
-    {// checked
-        UInt128 r0, r1, r2, r3, r4;
-        UInt128 f0, f1, f2, f3, f4;
-        UInt128 f0_2, f1_2, f1_38, f2_38, f3_38, f3_19, f4_19;
-        ulong r00, r01, r02, r03, r04;
-        ulong carry;
+        => fe25519_sqn(out h, ref f, 1);
 
-        f0 = f.h0;
-        f1 = f.h1;
-        f2 = f.h2;
-        f3 = f.h3;
-        f4 = f.h4;
+    /// <summary>
+    /// Computes <c>h = f^(2^n)</c> by <paramref name="n"/> successive squarings, keeping the limbs in registers between them.<br/>
+    /// The columns are built as in <see cref="fe25519_mul"/>, with the symmetric products merged.
+    /// </summary>
+    /// <param name="h">Receives the result; every limb is below 2^52.</param>
+    /// <param name="f">The operand; every limb must be below 2^54.</param>
+    /// <param name="n">The number of squarings; must be positive.</param>
+    public static void fe25519_sqn(out fe25519 h, ref fe25519 f, int n)
+    {
+        ulong f0 = f.h0, f1 = f.h1, f2 = f.h2, f3 = f.h3, f4 = f.h4;
+        do
+        {
+            f0 <<= 4;
+            f1 <<= 4;
+            f2 <<= 4;
+            f3 <<= 4;
+            f4 <<= 4;
+            ulong g1 = f1 << 5, g2 = f2 << 5, g3 = f3 << 5, g4 = f4 << 5;
 
-        f0_2 = f0 << 1;
-        f1_2 = f1 << 1;
+            ulong x = f0 << 5;
+            ulong r0 = (f0 * x) >> 13;
+            ulong r1 = Nat.MultiplyHigh(f0, x);
+            x = 38 * f1;
+            r0 += (x * g4) >> 13;
+            r1 += Nat.MultiplyHigh(x, g4);
+            x = 38 * f2;
+            r0 += (x * g3) >> 13;
+            r1 += Nat.MultiplyHigh(x, g3);
+            r1 += (x * g4) >> 13;
+            ulong r2 = Nat.MultiplyHigh(x, g4);
+            x = 19 * f3;
+            r1 += (x * g3) >> 13;
+            r2 += Nat.MultiplyHigh(x, g3);
+            x <<= 1;
+            r2 += (x * g4) >> 13;
+            ulong r3 = Nat.MultiplyHigh(x, g4);
+            x = 19 * f4;
+            r3 += (x * g4) >> 13;
+            ulong r4 = Nat.MultiplyHigh(x, g4);
 
-        f1_38 = 38UL * f1;
-        f2_38 = 38UL * f2;
-        f3_38 = 38UL * f3;
+            x = f0 << 1;
+            r1 += (x * g1) >> 13;
+            r2 += Nat.MultiplyHigh(x, g1);
+            r2 += (x * g2) >> 13;
+            r3 += Nat.MultiplyHigh(x, g2);
+            r3 += (x * g3) >> 13;
+            r4 += Nat.MultiplyHigh(x, g3);
+            r4 += (x * g4) >> 13;
+            ulong r5 = Nat.MultiplyHigh(x, g4);
 
-        f3_19 = 19UL * f3;
-        f4_19 = 19UL * f4;
+            r2 += (f1 * g1) >> 13;
+            r3 += Nat.MultiplyHigh(f1, g1);
+            x = f1 << 1;
+            r3 += (x * g2) >> 13;
+            r4 += Nat.MultiplyHigh(x, g2);
+            r4 += (x * g3) >> 13;
+            r5 += Nat.MultiplyHigh(x, g3);
+            r4 += (f2 * g2) >> 13;
+            r5 += Nat.MultiplyHigh(f2, g2);
+            r0 += 19 * r5;
 
-        r0 = (f0 * f0) + (f1_38 * f4) + (f2_38 * f3);
-        r1 = (f0_2 * f1) + (f2_38 * f4) + (f3_19 * f3);
-        r2 = (f0_2 * f2) + (f1 * f1) + (f3_38 * f4);
-        r3 = (f0_2 * f3) + (f1_2 * f2) + (f4_19 * f4);
-        r4 = (f0_2 * f4) + (f1_2 * f3) + (f2 * f2);
+            f0 = (r0 & Mask) + (19 * (r4 >> 51));
+            f1 = (r1 & Mask) + (r0 >> 51);
+            f2 = (r2 & Mask) + (r1 >> 51);
+            f3 = (r3 & Mask) + (r2 >> 51);
+            f4 = (r4 & Mask) + (r3 >> 51);
+        }
+        while (--n > 0);
 
-        r00 = ((ulong)r0) & Mask;
-        carry = (ulong)(r0 >> 51);
-        r1 += carry;
-        r01 = ((ulong)r1) & Mask;
-        carry = (ulong)(r1 >> 51);
-        r2 += carry;
-        r02 = ((ulong)r2) & Mask;
-        carry = (ulong)(r2 >> 51);
-        r3 += carry;
-        r03 = ((ulong)r3) & Mask;
-        carry = (ulong)(r3 >> 51);
-        r4 += carry;
-        r04 = ((ulong)r4) & Mask;
-        carry = (ulong)(r4 >> 51);
-        r00 += 19UL * carry;
-        carry = r00 >> 51;
-        r00 &= Mask;
-        r01 += carry;
-        carry = r01 >> 51;
-        r01 &= Mask;
-        r02 += carry;
-
-        h.h0 = r00;
-        h.h1 = r01;
-        h.h2 = r02;
-        h.h3 = r03;
-        h.h4 = r04;
+        h = new(f0, f1, f2, f3, f4);
     }
 
     /// <summary>
     /// Computes <c>h = f * g</c>.<br/>
-    /// Each 128-bit column sum is kept as a (hi, lo) pair of <see cref="ulong"/> built with <see cref="Math.BigMul(ulong, ulong, out ulong)"/>;
-    /// <see cref="UInt128"/> operators are avoided because the JIT stops inlining them in a method this large.
+    /// The operands are shifted so that every partial product is <c>a * b * 2^13</c>, which splits at bit 51 of <c>a * b</c>:
+    /// the high word is <c>a * b / 2^51</c> and the low word shifted right by 13 is <c>a * b mod 2^51</c>.<br/>
+    /// Each half goes to its own 64-bit column (r0 to r5), so there are no 128-bit sums and no carries to track in between.
     /// </summary>
-    /// <param name="h">Receives the product.</param>
-    /// <param name="f">The first operand; every limb must be below 2^54 so that each column sum stays below 2^115 and every carry fits in 64 bits.</param>
+    /// <param name="h">Receives the product; every limb is below 2^52.</param>
+    /// <param name="f">The first operand; every limb must be below 2^54 so that no column exceeds 64 bits.</param>
     /// <param name="g">The second operand; same limb bound as <paramref name="f"/>.</param>
     public static void fe25519_mul(out fe25519 h, ref fe25519 f, ref fe25519 g)
-    {// checked
-        // Every caller passes limbs below 2^53, so 19 * limb fits in 64 bits, each product is below 2^111
-        // and each five-term column sum is below 2^114: the (hi, lo) pairs never overflow.
-        ulong f0, f1, f2, f3, f4;
-        ulong f1_19, f2_19, f3_19, f4_19;
-        ulong g0, g1, g2, g3, g4;
-        ulong lo0, lo1, lo2, lo3, lo4;
-        ulong hi0, hi1, hi2, hi3, hi4;
-        ulong l, hh;
-        ulong r00, r01, r02, r03, r04;
-        ulong carry;
-
-        f0 = f.h0;
-        f1 = f.h1;
-        f2 = f.h2;
-        f3 = f.h3;
-        f4 = f.h4;
-
-        g0 = g.h0;
-        g1 = g.h1;
-        g2 = g.h2;
-        g3 = g.h3;
-        g4 = g.h4;
-
-        f1_19 = 19UL * f1;
-        f2_19 = 19UL * f2;
-        f3_19 = 19UL * f3;
-        f4_19 = 19UL * f4;
-
+    {
         // r0 = f0 * g0 + f1_19 * g4 + f2_19 * g3 + f3_19 * g2 + f4_19 * g1
-        hi0 = Math.BigMul(f0, g0, out lo0);
-        hh = Math.BigMul(f1_19, g4, out l);
-        lo0 += l;
-        hi0 += hh + (lo0 < l ? 1UL : 0UL);
-        hh = Math.BigMul(f2_19, g3, out l);
-        lo0 += l;
-        hi0 += hh + (lo0 < l ? 1UL : 0UL);
-        hh = Math.BigMul(f3_19, g2, out l);
-        lo0 += l;
-        hi0 += hh + (lo0 < l ? 1UL : 0UL);
-        hh = Math.BigMul(f4_19, g1, out l);
-        lo0 += l;
-        hi0 += hh + (lo0 < l ? 1UL : 0UL);
-
         // r1 = f0 * g1 + f1 * g0 + f2_19 * g4 + f3_19 * g3 + f4_19 * g2
-        hi1 = Math.BigMul(f0, g1, out lo1);
-        hh = Math.BigMul(f1, g0, out l);
-        lo1 += l;
-        hi1 += hh + (lo1 < l ? 1UL : 0UL);
-        hh = Math.BigMul(f2_19, g4, out l);
-        lo1 += l;
-        hi1 += hh + (lo1 < l ? 1UL : 0UL);
-        hh = Math.BigMul(f3_19, g3, out l);
-        lo1 += l;
-        hi1 += hh + (lo1 < l ? 1UL : 0UL);
-        hh = Math.BigMul(f4_19, g2, out l);
-        lo1 += l;
-        hi1 += hh + (lo1 < l ? 1UL : 0UL);
-
         // r2 = f0 * g2 + f1 * g1 + f2 * g0 + f3_19 * g4 + f4_19 * g3
-        hi2 = Math.BigMul(f0, g2, out lo2);
-        hh = Math.BigMul(f1, g1, out l);
-        lo2 += l;
-        hi2 += hh + (lo2 < l ? 1UL : 0UL);
-        hh = Math.BigMul(f2, g0, out l);
-        lo2 += l;
-        hi2 += hh + (lo2 < l ? 1UL : 0UL);
-        hh = Math.BigMul(f3_19, g4, out l);
-        lo2 += l;
-        hi2 += hh + (lo2 < l ? 1UL : 0UL);
-        hh = Math.BigMul(f4_19, g3, out l);
-        lo2 += l;
-        hi2 += hh + (lo2 < l ? 1UL : 0UL);
-
         // r3 = f0 * g3 + f1 * g2 + f2 * g1 + f3 * g0 + f4_19 * g4
-        hi3 = Math.BigMul(f0, g3, out lo3);
-        hh = Math.BigMul(f1, g2, out l);
-        lo3 += l;
-        hi3 += hh + (lo3 < l ? 1UL : 0UL);
-        hh = Math.BigMul(f2, g1, out l);
-        lo3 += l;
-        hi3 += hh + (lo3 < l ? 1UL : 0UL);
-        hh = Math.BigMul(f3, g0, out l);
-        lo3 += l;
-        hi3 += hh + (lo3 < l ? 1UL : 0UL);
-        hh = Math.BigMul(f4_19, g4, out l);
-        lo3 += l;
-        hi3 += hh + (lo3 < l ? 1UL : 0UL);
-
         // r4 = f0 * g4 + f1 * g3 + f2 * g2 + f3 * g1 + f4 * g0
-        hi4 = Math.BigMul(f0, g4, out lo4);
-        hh = Math.BigMul(f1, g3, out l);
-        lo4 += l;
-        hi4 += hh + (lo4 < l ? 1UL : 0UL);
-        hh = Math.BigMul(f2, g2, out l);
-        lo4 += l;
-        hi4 += hh + (lo4 < l ? 1UL : 0UL);
-        hh = Math.BigMul(f3, g1, out l);
-        lo4 += l;
-        hi4 += hh + (lo4 < l ? 1UL : 0UL);
-        hh = Math.BigMul(f4, g0, out l);
-        lo4 += l;
-        hi4 += hh + (lo4 < l ? 1UL : 0UL);
+        // The low half of a product stays in the column shown here, and the high half goes to the next one.
+        ulong g0 = g.h0 << 9, g1 = g.h1 << 9, g2 = g.h2 << 9, g3 = g.h3 << 9, g4 = g.h4 << 9;
 
-        // carry = (ulong)(r >> 51), and r_next += carry on the (hi, lo) pairs.
-        r00 = lo0 & Mask;
-        carry = (lo0 >> 51) | (hi0 << 13);
-        lo1 += carry;
-        hi1 += lo1 < carry ? 1UL : 0UL;
-        r01 = lo1 & Mask;
-        carry = (lo1 >> 51) | (hi1 << 13);
-        lo2 += carry;
-        hi2 += lo2 < carry ? 1UL : 0UL;
-        r02 = lo2 & Mask;
-        carry = (lo2 >> 51) | (hi2 << 13);
-        lo3 += carry;
-        hi3 += lo3 < carry ? 1UL : 0UL;
-        r03 = lo3 & Mask;
-        carry = (lo3 >> 51) | (hi3 << 13);
-        lo4 += carry;
-        hi4 += lo4 < carry ? 1UL : 0UL;
-        r04 = lo4 & Mask;
-        carry = (lo4 >> 51) | (hi4 << 13);
-        r00 += 19UL * carry;
-        carry = r00 >> 51;
-        r00 &= Mask;
-        r01 += carry;
-        carry = r01 >> 51;
-        r01 &= Mask;
-        r02 += carry;
+        ulong x = f.h0 << 4;
+        ulong r0 = (x * g0) >> 13;
+        ulong r1 = Nat.MultiplyHigh(x, g0);
+        r1 += (x * g1) >> 13;
+        ulong r2 = Nat.MultiplyHigh(x, g1);
+        r2 += (x * g2) >> 13;
+        ulong r3 = Nat.MultiplyHigh(x, g2);
+        r3 += (x * g3) >> 13;
+        ulong r4 = Nat.MultiplyHigh(x, g3);
+        r4 += (x * g4) >> 13;
+        ulong r5 = Nat.MultiplyHigh(x, g4);
 
-        h.h0 = r00;
-        h.h1 = r01;
-        h.h2 = r02;
-        h.h3 = r03;
-        h.h4 = r04;
+        // From here on, the columns at and above 2^255 wrap around to the bottom multiplied by 19.
+        x = f.h1 << 4;
+        r1 += (x * g0) >> 13;
+        r2 += Nat.MultiplyHigh(x, g0);
+        r2 += (x * g1) >> 13;
+        r3 += Nat.MultiplyHigh(x, g1);
+        r3 += (x * g2) >> 13;
+        r4 += Nat.MultiplyHigh(x, g2);
+        r4 += (x * g3) >> 13;
+        r5 += Nat.MultiplyHigh(x, g3);
+        x *= 19;
+        r0 += (x * g4) >> 13;
+        r1 += Nat.MultiplyHigh(x, g4);
+
+        x = f.h2 << 4;
+        r2 += (x * g0) >> 13;
+        r3 += Nat.MultiplyHigh(x, g0);
+        r3 += (x * g1) >> 13;
+        r4 += Nat.MultiplyHigh(x, g1);
+        r4 += (x * g2) >> 13;
+        r5 += Nat.MultiplyHigh(x, g2);
+        x *= 19;
+        r0 += (x * g3) >> 13;
+        r1 += Nat.MultiplyHigh(x, g3);
+        r1 += (x * g4) >> 13;
+        r2 += Nat.MultiplyHigh(x, g4);
+
+        x = f.h3 << 4;
+        r3 += (x * g0) >> 13;
+        r4 += Nat.MultiplyHigh(x, g0);
+        r4 += (x * g1) >> 13;
+        r5 += Nat.MultiplyHigh(x, g1);
+        x *= 19;
+        r0 += (x * g2) >> 13;
+        r1 += Nat.MultiplyHigh(x, g2);
+        r1 += (x * g3) >> 13;
+        r2 += Nat.MultiplyHigh(x, g3);
+        r2 += (x * g4) >> 13;
+        r3 += Nat.MultiplyHigh(x, g4);
+
+        x = f.h4 << 4;
+        r4 += (x * g0) >> 13;
+        r5 += Nat.MultiplyHigh(x, g0);
+        x *= 19;
+        r0 += (x * g1) >> 13;
+        r1 += Nat.MultiplyHigh(x, g1);
+        r1 += (x * g2) >> 13;
+        r2 += Nat.MultiplyHigh(x, g2);
+        r2 += (x * g3) >> 13;
+        r3 += Nat.MultiplyHigh(x, g3);
+        r3 += (x * g4) >> 13;
+        r4 += Nat.MultiplyHigh(x, g4);
+        r0 += 19 * r5;
+
+        // Every column is below 2^64, so a single parallel carry leaves every limb below 2^51 + 2^18.
+        h = new(
+            (r0 & Mask) + (19 * (r4 >> 51)),
+            (r1 & Mask) + (r0 >> 51),
+            (r2 & Mask) + (r1 >> 51),
+            (r3 & Mask) + (r2 >> 51),
+            (r4 & Mask) + (r3 >> 51));
     }
 
     /// <summary>
@@ -396,70 +360,29 @@ internal static partial class Ed25519Internal
     /// <param name="h">Receives the inverse.</param>
     /// <param name="z">The field element to invert.</param>
     public static void fe25519_invert(out fe25519 h, ref fe25519 z)
-    {// checked
-        fe25519 t0, t1, t2, t3;
-        int i;
-
-        fe25519_sq(out t0, ref z);
-        fe25519_sq(out t1, ref t0);
-        fe25519_sq(out t1, ref t1);
-        fe25519_mul(out t1, ref z, ref t1);
-        fe25519_mul(out t0, ref t0, ref t1);
-        fe25519_sq(out t2, ref t0);
-        fe25519_mul(out t1, ref t1, ref t2);
-        fe25519_sq(out t2, ref t1);
-        for (i = 1; i < 5; ++i)
-        {
-            fe25519_sq(out t2, ref t2);
-        }
-
-        fe25519_mul(out t1, ref t2, ref t1);
-        fe25519_sq(out t2, ref t1);
-        for (i = 1; i < 10; ++i)
-        {
-            fe25519_sq(out t2, ref t2);
-        }
-
-        fe25519_mul(out t2, ref t2, ref t1);
-        fe25519_sq(out t3, ref t2);
-        for (i = 1; i < 20; ++i)
-        {
-            fe25519_sq(out t3, ref t3);
-        }
-
-        fe25519_mul(out t2, ref t3, ref t2);
-        for (i = 1; i < 11; ++i)
-        {
-            fe25519_sq(out t2, ref t2);
-        }
-
-        fe25519_mul(out t1, ref t2, ref t1);
-        fe25519_sq(out t2, ref t1);
-        for (i = 1; i < 50; ++i)
-        {
-            fe25519_sq(out t2, ref t2);
-        }
-
-        fe25519_mul(out t2, ref t2, ref t1);
-        fe25519_sq(out t3, ref t2);
-        for (i = 1; i < 100; ++i)
-        {
-            fe25519_sq(out t3, ref t3);
-        }
-
-        fe25519_mul(out t2, ref t3, ref t2);
-        for (i = 1; i < 51; ++i)
-        {
-            fe25519_sq(out t2, ref t2);
-        }
-
-        fe25519_mul(out t1, ref t2, ref t1);
-        for (i = 1; i < 6; ++i)
-        {
-            fe25519_sq(out t1, ref t1);
-        }
-
-        fe25519_mul(out h, ref t1, ref t0);
+    {// checked: the comments give the exponent of z.
+        fe25519_sq(out var t0, ref z); // 2
+        fe25519_sqn(out var t1, ref t0, 2); // 8
+        fe25519_mul(out t1, ref z, ref t1); // 9
+        fe25519_mul(out t0, ref t0, ref t1); // 11
+        fe25519_sq(out var t2, ref t0); // 22
+        fe25519_mul(out t1, ref t1, ref t2); // 2^5 - 1
+        fe25519_sqn(out t2, ref t1, 5);
+        fe25519_mul(out t1, ref t2, ref t1); // 2^10 - 1
+        fe25519_sqn(out t2, ref t1, 10);
+        fe25519_mul(out t2, ref t2, ref t1); // 2^20 - 1
+        fe25519_sqn(out var t3, ref t2, 20);
+        fe25519_mul(out t2, ref t3, ref t2); // 2^40 - 1
+        fe25519_sqn(out t2, ref t2, 10);
+        fe25519_mul(out t1, ref t2, ref t1); // 2^50 - 1
+        fe25519_sqn(out t2, ref t1, 50);
+        fe25519_mul(out t2, ref t2, ref t1); // 2^100 - 1
+        fe25519_sqn(out t3, ref t2, 100);
+        fe25519_mul(out t2, ref t3, ref t2); // 2^200 - 1
+        fe25519_sqn(out t2, ref t2, 50);
+        fe25519_mul(out t1, ref t2, ref t1); // 2^250 - 1
+        fe25519_sqn(out t1, ref t1, 5);
+        fe25519_mul(out h, ref t1, ref t0); // 2^255 - 21
     }
 }
 

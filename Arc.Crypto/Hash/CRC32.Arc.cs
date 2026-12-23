@@ -76,7 +76,7 @@ public class Crc32 : IHash
     /// <param name="str">The string to hash.</param>
     /// <returns>A 32bit hash.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static unsafe uint Hash32(string str) => Hash32(MemoryMarshal.Cast<char, byte>(str));
+    public static uint Hash32(string str) => Hash32(MemoryMarshal.Cast<char, byte>(str));
 
     /// <inheritdoc/>
     public byte[] GetHash(ReadOnlySpan<byte> input) => BitConverter.GetBytes(Hash32(input));
@@ -102,8 +102,7 @@ public class Crc32 : IHash
     /// <inheritdoc/>
     public byte[] HashFinal()
     {
-        this.crcValue ^= Crc32Mask;
-        var result = BitConverter.GetBytes(this.crcValue);
+        var result = BitConverter.GetBytes(this.crcValue ^ Crc32Mask);
         this.HashInitialize();
         return result;
     }
@@ -171,7 +170,7 @@ public class Crc32 : IHash
     }
 
     // Ported from System.IO.Hashing.Crc32 (dotnet/runtime, Crc32.Vectorized.cs and VectorHelper.cs; MIT license, .NET Foundation).
-    // Folds 4x128 bits (then 128 bits) at a time with carry-less multiplication, followed by a Barrett reduction, as described in
+    // Folds 4x256 bits (with VPCLMULQDQ), 4x128 bits, then 128 bits at a time with carry-less multiplication, followed by a Barrett reduction, as described in
     // Intel's "Fast CRC Computation for Generic Polynomials Using PCLMULQDQ Instruction" (2009).
 
     /// <summary>
@@ -193,21 +192,63 @@ public class Crc32 : IHash
 
         if (length >= Vector128<byte>.Count * 8)
         {
-            x1 = Vector128.LoadUnsafe(ref srcRef).AsUInt64();
-            x2 = Vector128.LoadUnsafe(ref srcRef, 16).AsUInt64();
-            var x3 = Vector128.LoadUnsafe(ref srcRef, 32).AsUInt64();
-            var x4 = Vector128.LoadUnsafe(ref srcRef, 48).AsUInt64();
+            Vector128<ulong> x3;
+            Vector128<ulong> x4;
 
-            srcRef = ref Unsafe.Add(ref srcRef, Vector128<byte>.Count * 4);
-            length -= Vector128<byte>.Count * 4;
+            if (Pclmulqdq.V256.IsSupported && length >= Vector256<byte>.Count * 8)
+            {
+                var y1 = Vector256.LoadUnsafe(ref srcRef).AsUInt64();
+                var y2 = Vector256.LoadUnsafe(ref srcRef, 32).AsUInt64();
+                var y3 = Vector256.LoadUnsafe(ref srcRef, 64).AsUInt64();
+                var y4 = Vector256.LoadUnsafe(ref srcRef, 96).AsUInt64();
 
-            // Load and XOR the initial CRC value
-            x1 ^= Vector128.CreateScalar(crc).AsUInt64();
+                srcRef = ref Unsafe.Add(ref srcRef, Vector256<byte>.Count * 4);
+                length -= Vector256<byte>.Count * 4;
+
+                // Load and XOR the initial CRC value
+                y1 ^= Vector256.CreateScalar(crc).AsUInt64();
+
+                // Parallel fold blocks of 128: x^(1024+32) and x^(1024-32) mod P, in the same form as k1 and k2.
+                var wideConstants = Vector256.Create(0x01e88ef372UL, 0x014a7fe880UL, 0x01e88ef372UL, 0x014a7fe880UL);
+                do
+                {
+                    y1 = FoldPolynomialPair(Vector256.LoadUnsafe(ref srcRef).AsUInt64(), y1, wideConstants);
+                    y2 = FoldPolynomialPair(Vector256.LoadUnsafe(ref srcRef, 32).AsUInt64(), y2, wideConstants);
+                    y3 = FoldPolynomialPair(Vector256.LoadUnsafe(ref srcRef, 64).AsUInt64(), y3, wideConstants);
+                    y4 = FoldPolynomialPair(Vector256.LoadUnsafe(ref srcRef, 96).AsUInt64(), y4, wideConstants);
+
+                    srcRef = ref Unsafe.Add(ref srcRef, Vector256<byte>.Count * 4);
+                    length -= Vector256<byte>.Count * 4;
+                }
+                while (length >= Vector256<byte>.Count * 4);
+
+                // Fold the first 512 bits into the last 512 bits.
+                wideConstants = Vector256.Create(0x0154442bd4UL, 0x01c6e41596UL, 0x0154442bd4UL, 0x01c6e41596UL); // k1, k2
+                y3 = FoldPolynomialPair(y3, y1, wideConstants);
+                y4 = FoldPolynomialPair(y4, y2, wideConstants);
+                x1 = y3.GetLower();
+                x2 = y3.GetUpper();
+                x3 = y4.GetLower();
+                x4 = y4.GetUpper();
+            }
+            else
+            {
+                x1 = Vector128.LoadUnsafe(ref srcRef).AsUInt64();
+                x2 = Vector128.LoadUnsafe(ref srcRef, 16).AsUInt64();
+                x3 = Vector128.LoadUnsafe(ref srcRef, 32).AsUInt64();
+                x4 = Vector128.LoadUnsafe(ref srcRef, 48).AsUInt64();
+
+                srcRef = ref Unsafe.Add(ref srcRef, Vector128<byte>.Count * 4);
+                length -= Vector128<byte>.Count * 4;
+
+                // Load and XOR the initial CRC value
+                x1 ^= Vector128.CreateScalar(crc).AsUInt64();
+            }
 
             kConstants = Vector128.Create(0x0154442bd4UL, 0x01c6e41596UL); // k1, k2
 
             // Parallel fold blocks of 64, if any.
-            do
+            while (length >= Vector128<byte>.Count * 4)
             {
                 var y5 = Vector128.LoadUnsafe(ref srcRef).AsUInt64();
                 var y6 = Vector128.LoadUnsafe(ref srcRef, 16).AsUInt64();
@@ -222,7 +263,6 @@ public class Crc32 : IHash
                 srcRef = ref Unsafe.Add(ref srcRef, Vector128<byte>.Count * 4);
                 length -= Vector128<byte>.Count * 4;
             }
-            while (length >= Vector128<byte>.Count * 4);
 
             // Fold into 128-bits.
             kConstants = Vector128.Create(0x01751997d0UL, 0x00ccaa009eUL); // k3, k4
@@ -324,6 +364,10 @@ public class Crc32 : IHash
         target ^= CarrylessMultiplyLower(source, constants);
         return target;
     }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<ulong> FoldPolynomialPair(Vector256<ulong> target, Vector256<ulong> source, Vector256<ulong> constants)
+        => target ^ Pclmulqdq.V256.CarrylessMultiply(source, constants, 0x11) ^ Pclmulqdq.V256.CarrylessMultiply(source, constants, 0x00);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<ulong> CarrylessMultiplyLower(Vector128<ulong> left, Vector128<ulong> right)

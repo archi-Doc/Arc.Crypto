@@ -76,7 +76,6 @@ internal static class Aegis256x86
             pad.Clear();
             associatedData[adFull..].CopyTo(pad);
             Update(ref s0, ref s1, ref s2, ref s3, ref s4, ref s5, Unsafe.ReadUnaligned<Vector128<byte>>(ref MemoryMarshal.GetReference(pad)));
-            CryptographicOperations.ZeroMemory(pad);
         }
 
         var length = plaintext.Length;
@@ -99,7 +98,7 @@ internal static class Aegis256x86
             tag = tag[..tagSize];
             Finalize(ref s0, ref s1, ref s2, ref s3, ref s4, ref s5, tag, (ulong)adLength, (ulong)length);
 
-            if (!CryptographicOperations.FixedTimeEquals(tag, ciphertext[^tagSize..]))
+            if (!AES.TagEquals(tag, ciphertext[^tagSize..]))
             {
                 CryptographicOperations.ZeroMemory(plaintext);
                 CryptographicOperations.ZeroMemory(tag);
@@ -141,13 +140,15 @@ internal static class Aegis256x86
     {
         // Written in reverse order so that each line reads only not-yet-overwritten state,
         // keeping a single temporary and minimizing register pressure (all six AES rounds stay independent).
+        // AESENC XORs its round key last, so AESENC(t, s0 ^ message) = s0 ^ AESENC(t, message);
+        // this form keeps s0 out of the AES latency and shortens the dependency chain between blocks.
         var t = s5;
         s5 = Aes.Encrypt(s4, s5);
         s4 = Aes.Encrypt(s3, s4);
         s3 = Aes.Encrypt(s2, s3);
         s2 = Aes.Encrypt(s1, s2);
         s1 = Aes.Encrypt(s0, s1);
-        s0 = Aes.Encrypt(t, s0 ^ message);
+        s0 ^= Aes.Encrypt(t, message);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -162,10 +163,14 @@ internal static class Aegis256x86
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void Dec(ref Vector128<byte> s0, ref Vector128<byte> s1, ref Vector128<byte> s2, ref Vector128<byte> s3, ref Vector128<byte> s4, ref Vector128<byte> s5, ref byte plaintext, ref byte ciphertext)
     {
-        var z = s1 ^ s4 ^ s5 ^ (s2 & s3);
-        var xi = Unsafe.ReadUnaligned<Vector128<byte>>(ref ciphertext) ^ z;
-        Unsafe.WriteUnaligned(ref plaintext, xi);
-        Update(ref s0, ref s1, ref s2, ref s3, ref s4, ref s5, xi);
+        // The message block is c ^ z. The key stream z depends on the state, so it is XORed into s0 after the AES rounds
+        // instead of passing through one: AESENC(s5, s0 ^ c ^ z) = AESENC(s5, c) ^ s0 ^ z.
+        // Within z, s1 comes last because z -> s0 -> s1 is the shortest dependency loop.
+        var z = s1 ^ (s4 ^ s5 ^ (s2 & s3));
+        var c = Unsafe.ReadUnaligned<Vector128<byte>>(ref ciphertext);
+        Unsafe.WriteUnaligned(ref plaintext, c ^ z);
+        Update(ref s0, ref s1, ref s2, ref s3, ref s4, ref s5, c);
+        s0 ^= z;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

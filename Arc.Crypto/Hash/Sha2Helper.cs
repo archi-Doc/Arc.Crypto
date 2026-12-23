@@ -180,16 +180,26 @@ public static class Sha2Helper
         }
 
         var algorithm = pool.Rent();
+        var succeeded = false;
         try
         {
-            if (!algorithm.TryComputeHash(input, output, out var written) || written != hashSize)
-            {
-                throw new CryptographicException("The hash calculation failed.");
-            }
+            succeeded = algorithm.TryComputeHash(input, output, out var written) && written == hashSize;
         }
         finally
         {
-            pool.Return(algorithm);
+            if (succeeded)
+            {
+                pool.Return(algorithm);
+            }
+            else
+            {// A failed instance may still hold partial state, so it must not reach the next renter.
+                algorithm.Dispose();
+            }
+        }
+
+        if (!succeeded)
+        {
+            throw new CryptographicException("The hash calculation failed.");
         }
     }
 }

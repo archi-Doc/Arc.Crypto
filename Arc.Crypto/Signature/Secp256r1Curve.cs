@@ -2,7 +2,6 @@
 
 using System;
 using System.Diagnostics;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace Arc.Crypto.EC;
@@ -80,7 +79,7 @@ public class Secp256r1Curve : ECCurveBase
     /// <inheritdoc/>
     public override void ElementSquare(ReadOnlySpan<uint> x, Span<uint> z)
     {
-        scoped Span<uint> tmp = stackalloc uint[this.UIntLength * 2];
+        scoped Span<uint> tmp = stackalloc uint[P256UIntLength * 2];
         Nat256.Square(x, tmp);
         Reduce(tmp, z);
     }
@@ -98,7 +97,7 @@ public class Secp256r1Curve : ECCurveBase
     /// <inheritdoc/>
     public override void ElementMultiply(ReadOnlySpan<uint> x, ReadOnlySpan<uint> y, Span<uint> z)
     {
-        scoped Span<uint> tmp = stackalloc uint[this.UIntLength * 2];
+        scoped Span<uint> tmp = stackalloc uint[P256UIntLength * 2];
         Nat256.Mul(x, y, tmp);
         Reduce(tmp, z);
     }
@@ -112,8 +111,8 @@ public class Secp256r1Curve : ECCurveBase
             return true;
         }
 
-        scoped Span<uint> t1 = stackalloc uint[this.UIntLength];
-        scoped Span<uint> t2 = stackalloc uint[this.UIntLength];
+        scoped Span<uint> t1 = stackalloc uint[P256UIntLength];
+        scoped Span<uint> t2 = stackalloc uint[P256UIntLength];
 
         this.ElementSquare(x, t1);
         this.ElementMultiply(t1, x, t1);
@@ -164,8 +163,22 @@ public class Secp256r1Curve : ECCurveBase
     }
 
     /// <summary>
+    /// Gets <c>2^260 mod p</c>, which brings a field element into the Montgomery form of <see cref="ElementSquareN"/>.
+    /// </summary>
+    private static ReadOnlySpan<uint> MontgomeryOne => [0x00000010, 0x00000000, 0x00000000, 0xFFFFFFF0, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFEF, 0x0000000F];
+
+    /// <summary>
     /// Computes <c>z = x^(2^n) mod p</c> by <paramref name="n"/> successive squarings.
     /// </summary>
+    /// <remarks>
+    /// The value stays in five registers of radix 2^52 across all rounds, in Montgomery form with <c>R = 2^260</c>.<br/>
+    /// The factors are shifted so that every partial product is <c>a * b * 2^12</c>, which splits at bit 52 of <c>a * b</c>:
+    /// the high word is <c>a * b / 2^52</c> and the low word shifted right by 12 is <c>a * b mod 2^52</c>.
+    /// The 64-bit columns collecting these halves have room for every sum, so there are no 128-bit sums.<br/>
+    /// As <c>p = -1 mod 2^52</c>, the Montgomery quotient of a column is its low 52 bits <c>q</c>, and the limbs of <c>p</c> are
+    /// <c>{ 2^52 - 1, 2^44 - 1, 0, 2^36, P4 }</c>: adding <c>q * p</c> clears the column and adds <c>q * 2^44</c> one column,
+    /// <c>q * 2^36</c> three columns and <c>q * P4</c> four columns further up.
+    /// </remarks>
     /// <param name="x">The field element, eight 32-bit words, least significant first.</param>
     /// <param name="n">The number of squarings; must be positive.</param>
     /// <param name="z">Receives the result. It may be the same span as <paramref name="x"/>.</param>
@@ -179,233 +192,152 @@ public class Secp256r1Curve : ECCurveBase
             return;
         }
 
-        // The value stays in four 64-bit registers across all n square-and-reduce rounds;
-        // memory is touched only on entry and exit. The square body is Nat256.Square64, pasted
-        // because address-taken out parameters of a helper defeat register promotion in RyuJIT.
-        // The reduction is the word-based chain of Reduce/Reduce32/AddPInvTo operating on 32-bit
-        // halves extracted from the limbs, with the carry-skipping shortcuts of Reduce32 and
-        // AddPInvTo expanded unconditionally (adding zero words is a no-op, so this is identical).
-        ReadOnlySpan<ulong> xd = MemoryMarshal.Cast<uint, ulong>(x);
-        ulong r3 = xd[3], r2 = xd[2], r1 = xd[1], r0 = xd[0];
+        const ulong M52 = (1UL << 52) - 1;
+        const ulong P4 = 0xFFFFFFFF0000UL;
+
+        scoped Span<uint> tmp = stackalloc uint[P256UIntLength * 2];
+        Nat256.Mul(x, MontgomeryOne, tmp);
+        Reduce(tmp, z);
+
+        Span<ulong> zd = MemoryMarshal.Cast<uint, ulong>(z);
+        ulong z3 = zd[3], z2 = zd[2], z1 = zd[1], z0 = zd[0];
+        ulong f0 = z0 & M52;
+        ulong f1 = ((z0 >> 52) | (z1 << 12)) & M52;
+        ulong f2 = ((z1 >> 40) | (z2 << 24)) & M52;
+        ulong f3 = ((z2 >> 28) | (z3 << 36)) & M52;
+        ulong f4 = z3 >> 16;
 
         do
         {
-            // ---- square: (r0..r3) -> (q0..q7) ----
-            UInt128 c = (UInt128)r0 * r1;
-            ulong q1 = (ulong)c;
-            c >>= 64;
-            c += (UInt128)r0 * r2;
-            ulong q2 = (ulong)c;
-            c >>= 64;
-            c += (UInt128)r0 * r3;
-            ulong q3 = (ulong)c;
-            ulong q4 = (ulong)(c >> 64);
+            f0 <<= 6;
+            f1 <<= 6;
+            f2 <<= 6;
+            f3 <<= 6;
+            f4 <<= 6;
 
-            c = ((UInt128)r1 * r2) + q3;
-            q3 = (ulong)c;
-            c >>= 64;
-            c += ((UInt128)r1 * r3) + q4;
-            q4 = (ulong)c;
-            ulong q5 = (ulong)(c >> 64);
+            // ---- column 0 and its reduction ----
+            ulong q = (f0 * f0) >> 12;
+            ulong c1 = Nat.MultiplyHigh(f0, f0);
+            ulong t = f0 << 1;
+            c1 += (t * f1) >> 12;
+            ulong c2 = Nat.MultiplyHigh(t, f1);
+            c1 += (q << 44) & M52;
+            c2 += q >> 8;
+            ulong c3 = (q << 36) & M52;
+            ulong c4 = q >> 16;
+            q <<= 12;
+            c4 += (q * P4) >> 12;
+            ulong c5 = Nat.MultiplyHigh(q, P4);
 
-            c = ((UInt128)r2 * r3) + q5;
-            q5 = (ulong)c;
-            ulong q6 = (ulong)(c >> 64);
+            // ---- column 1 ----
+            c2 += (t * f2) >> 12;
+            c3 += Nat.MultiplyHigh(t, f2);
+            c2 += (f1 * f1) >> 12;
+            c3 += Nat.MultiplyHigh(f1, f1);
+            q = c1 & M52;
+            c2 += (c1 >> 52) + ((q << 44) & M52);
+            c3 += q >> 8;
+            c4 += (q << 36) & M52;
+            c5 += q >> 16;
+            q <<= 12;
+            c5 += (q * P4) >> 12;
+            ulong c6 = Nat.MultiplyHigh(q, P4);
 
-            ulong q7 = q6 >> 63;
-            q6 = (q6 << 1) | (q5 >> 63);
-            q5 = (q5 << 1) | (q4 >> 63);
-            q4 = (q4 << 1) | (q3 >> 63);
-            q3 = (q3 << 1) | (q2 >> 63);
-            q2 = (q2 << 1) | (q1 >> 63);
-            q1 <<= 1;
+            // ---- column 2 ----
+            c3 += (t * f3) >> 12;
+            c4 += Nat.MultiplyHigh(t, f3);
+            ulong u = f1 << 1;
+            c3 += (u * f2) >> 12;
+            c4 += Nat.MultiplyHigh(u, f2);
+            q = c2 & M52;
+            c3 += (c2 >> 52) + ((q << 44) & M52);
+            c4 += q >> 8;
+            c5 += (q << 36) & M52;
+            c6 += q >> 16;
+            q <<= 12;
+            c6 += (q * P4) >> 12;
+            ulong c7 = Nat.MultiplyHigh(q, P4);
 
-            c = (UInt128)r0 * r0;
-            ulong q0 = (ulong)c;
-            c = (c >> 64) + q1;
-            q1 = (ulong)c;
-            c = ((UInt128)r1 * r1) + (ulong)(c >> 64) + q2;
-            q2 = (ulong)c;
-            c = (c >> 64) + q3;
-            q3 = (ulong)c;
-            c = ((UInt128)r2 * r2) + (ulong)(c >> 64) + q4;
-            q4 = (ulong)c;
-            c = (c >> 64) + q5;
-            q5 = (ulong)c;
-            c = ((UInt128)r3 * r3) + (ulong)(c >> 64) + q6;
-            q6 = (ulong)c;
-            q7 += (ulong)(c >> 64);
+            // ---- column 3 ----
+            c4 += (t * f4) >> 12;
+            c5 += Nat.MultiplyHigh(t, f4);
+            c4 += (u * f3) >> 12;
+            c5 += Nat.MultiplyHigh(u, f3);
+            c4 += (f2 * f2) >> 12;
+            c5 += Nat.MultiplyHigh(f2, f2);
+            q = c3 & M52;
+            c4 += (c3 >> 52) + ((q << 44) & M52);
+            c5 += q >> 8;
+            c6 += (q << 36) & M52;
+            c7 += q >> 16;
+            q <<= 12;
+            c7 += (q * P4) >> 12;
+            ulong c8 = Nat.MultiplyHigh(q, P4);
 
-            // ---- reduce: (q0..q7) -> (r0..r3), same arithmetic as Reduce ----
-            long xx08 = (long)(uint)q4 - 6;
-            long xx09 = (long)(q4 >> 32);
-            long xx10 = (long)(uint)q5;
-            long xx11 = (long)(q5 >> 32);
-            long xx12 = (long)(uint)q6;
-            long xx13 = (long)(q6 >> 32);
-            long xx14 = (long)(uint)q7;
-            long xx15 = (long)(q7 >> 32);
+            // ---- column 4 ----
+            c5 += (u * f4) >> 12;
+            c6 += Nat.MultiplyHigh(u, f4);
+            t = f2 << 1;
+            c5 += (t * f3) >> 12;
+            c6 += Nat.MultiplyHigh(t, f3);
+            q = c4 & M52;
+            c5 += (c4 >> 52) + ((q << 44) & M52);
+            c6 += q >> 8;
+            c7 += (q << 36) & M52;
+            c8 += q >> 16;
+            q <<= 12;
+            c8 += (q * P4) >> 12;
+            ulong c9 = Nat.MultiplyHigh(q, P4);
 
-            long t0 = xx08 + xx09;
-            long t1 = xx09 + xx10;
-            long t2 = xx10 + xx11 - xx15;
-            long t3 = xx11 + xx12;
-            long t4 = xx12 + xx13;
-            long t5 = xx13 + xx14;
-            long t6 = xx14 + xx15;
-            long t7 = t5 - t0;
+            // ---- columns 6 to 9 of the square ----
+            c6 += (t * f4) >> 12;
+            c7 += Nat.MultiplyHigh(t, f4);
+            c6 += (f3 * f3) >> 12;
+            c7 += Nat.MultiplyHigh(f3, f3);
+            t = f3 << 1;
+            c7 += (t * f4) >> 12;
+            c8 += Nat.MultiplyHigh(t, f4);
+            c8 += (f4 * f4) >> 12;
+            c9 += Nat.MultiplyHigh(f4, f4);
 
-            long cc = 0;
-            cc += (long)(uint)q0 - t3 - t7;
-            uint w0 = (uint)cc;
-            cc >>= 32;
-            cc += (long)(q0 >> 32) + t1 - t4 - t6;
-            uint w1 = (uint)cc;
-            cc >>= 32;
-            cc += (long)(uint)q1 + t2 - t5;
-            uint w2 = (uint)cc;
-            cc >>= 32;
-            cc += (long)(q1 >> 32) + (t3 << 1) + t7 - t6;
-            uint w3 = (uint)cc;
-            cc >>= 32;
-            cc += (long)(uint)q2 + (t4 << 1) + xx14 - t1;
-            uint w4 = (uint)cc;
-            cc >>= 32;
-            cc += (long)(q2 >> 32) + (t5 << 1) - t2;
-            uint w5 = (uint)cc;
-            cc >>= 32;
-            cc += (long)(uint)q3 + (t6 << 1) + t7;
-            uint w6 = (uint)cc;
-            cc >>= 32;
-            cc += (long)(q3 >> 32) + (xx15 << 1) + xx08 - t2 - t4;
-            uint w7 = (uint)cc;
-            cc >>= 32;
-            cc += 6;
-
-            Debug.Assert(cc >= 0);
-
-            // ---- Reduce32(cc): fold the small top word (unconditional form) ----
-            long v = (uint)cc;
-            long cc2 = (long)w0 + v;
-            w0 = (uint)cc2;
-            cc2 >>= 32;
-            cc2 += (long)w1;
-            w1 = (uint)cc2;
-            cc2 >>= 32;
-            cc2 += (long)w2;
-            w2 = (uint)cc2;
-            cc2 >>= 32;
-            cc2 += (long)w3 - v;
-            w3 = (uint)cc2;
-            cc2 >>= 32;
-            cc2 += (long)w4;
-            w4 = (uint)cc2;
-            cc2 >>= 32;
-            cc2 += (long)w5;
-            w5 = (uint)cc2;
-            cc2 >>= 32;
-            cc2 += (long)w6 - v;
-            w6 = (uint)cc2;
-            cc2 >>= 32;
-            cc2 += (long)w7 + v;
-            w7 = (uint)cc2;
-            cc2 >>= 32;
-
-            Debug.Assert(cc2 == 0 || cc2 == 1);
-
-            r0 = w0 | ((ulong)w1 << 32);
-            r1 = w2 | ((ulong)w3 << 32);
-            r2 = w4 | ((ulong)w5 << 32);
-            r3 = w6 | ((ulong)w7 << 32);
-
-            if (cc2 != 0 || GteP(r0, r1, r2, r3))
-            {
-                AddPInv(ref r0, ref r1, ref r2, ref r3);
-            }
+            f0 = c5 & M52;
+            f1 = (c6 & M52) + (c5 >> 52);
+            f2 = (c7 & M52) + (c6 >> 52);
+            f3 = (c8 & M52) + (c7 >> 52);
+            f4 = c9 + (c8 >> 52);
         }
         while (--n > 0);
 
-        Span<ulong> zd = MemoryMarshal.Cast<uint, ulong>(z);
-        zd[3] = r3;
-        zd[2] = r2;
-        zd[1] = r1;
-        zd[0] = r0;
-    }
-
-    /// <summary>
-    /// Determines whether the value is greater than or equal to <c>p</c> (limbs least significant first).
-    /// </summary>
-    /// <param name="r0">Limb 0 (least significant).</param>
-    /// <param name="r1">Limb 1.</param>
-    /// <param name="r2">Limb 2.</param>
-    /// <param name="r3">Limb 3 (most significant).</param>
-    /// <returns><see langword="true"/> if the value is greater than or equal to <c>p</c>; otherwise, <see langword="false"/>.</returns>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static bool GteP(ulong r0, ulong r1, ulong r2, ulong r3)
-    {
-        const ulong L3 = 0xFFFFFFFF00000001UL;
-        const ulong L2 = 0x0000000000000000UL;
-        const ulong L1 = 0x00000000FFFFFFFFUL;
-
-        if (r3 != L3)
+        // Leave the Montgomery form: divide by 2^260, one limb at a time.
+        for (var i = 0; i < 5; i++)
         {
-            return r3 > L3;
+            ulong q = f0 & M52;
+            f0 = f1 + (f0 >> 52) + ((q << 44) & M52);
+            f1 = f2 + (q >> 8);
+            f2 = f3 + ((q << 36) & M52);
+            f3 = f4 + (q >> 16);
+            q <<= 12;
+            f3 += (q * P4) >> 12;
+            f4 = Nat.MultiplyHigh(q, P4);
         }
 
-        if (r2 != L2)
-        {
-            return r2 > L2;
-        }
+        f1 += f0 >> 52;
+        f0 &= M52;
+        f2 += f1 >> 52;
+        f1 &= M52;
+        f3 += f2 >> 52;
+        f2 &= M52;
+        f4 += f3 >> 52;
+        f3 &= M52;
 
-        if (r1 != L1)
-        {
-            return r1 > L1;
-        }
+        zd[3] = (f3 >> 36) | (f4 << 16);
+        zd[2] = (f2 >> 24) | (f3 << 28);
+        zd[1] = (f1 >> 12) | (f2 << 40);
+        zd[0] = f0 | (f1 << 52);
 
-        return r0 == ulong.MaxValue;
-    }
-
-    /// <summary>
-    /// Adds <c>2^256 - p</c> and discards the carry out of 2^256, i.e. subtracts <c>p</c> once.
-    /// The 64-bit limb counterpart of <see cref="AddPInvTo"/>. Cold path (probability about 2^-32
-    /// per reduction), kept out of line and shared so that it can be unit-tested directly.
-    /// </summary>
-    /// <param name="r0">Limb 0 (least significant).</param>
-    /// <param name="r1">Limb 1.</param>
-    /// <param name="r2">Limb 2.</param>
-    /// <param name="r3">Limb 3 (most significant).</param>
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    internal static void AddPInv(ref ulong r0, ref ulong r1, ref ulong r2, ref ulong r3)
-    {
-        // 2^256 - p = 2^224 - 2^192 - 2^96 + 1, i.e. words {1, 0, 0, -1, 0, 0, -1, 1}.
-        long cc = (long)(uint)r0 + 1;
-        uint w0 = (uint)cc;
-        cc >>= 32;
-        cc += (long)(uint)(r0 >> 32);
-        uint w1 = (uint)cc;
-        cc >>= 32;
-        cc += (long)(uint)r1;
-        uint w2 = (uint)cc;
-        cc >>= 32;
-        cc += (long)(uint)(r1 >> 32) - 1;
-        uint w3 = (uint)cc;
-        cc >>= 32;
-        cc += (long)(uint)r2;
-        uint w4 = (uint)cc;
-        cc >>= 32;
-        cc += (long)(uint)(r2 >> 32);
-        uint w5 = (uint)cc;
-        cc >>= 32;
-        cc += (long)(uint)r3 - 1;
-        uint w6 = (uint)cc;
-        cc >>= 32;
-        cc += (long)(uint)(r3 >> 32) + 1;
-        uint w7 = (uint)cc;
-
-        r0 = w0 | ((ulong)w1 << 32);
-        r1 = w2 | ((ulong)w3 << 32);
-        r2 = w4 | ((ulong)w5 << 32);
-        r3 = w6 | ((ulong)w7 << 32);
+        // The value before the division was below 2^257, so the result is at most p, and it would be p only for a
+        // non-zero multiple of p. The Montgomery form of 0 is 0, hence the result is always canonical.
+        Debug.Assert((f4 >> 48) == 0 && !Nat256.Gte(z, P));
     }
 
     /// <summary>

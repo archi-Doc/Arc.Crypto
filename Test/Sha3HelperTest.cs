@@ -63,6 +63,44 @@ public class Sha3HelperTest
     }
 
     [Fact]
+    public void EveryLengthMatchesSystemImplementation()
+    {
+        Assert.SkipUnless(IsPlatformSha3Supported, PlatformSha3Missing);
+
+        var data = new byte[320];
+        new Xoshiro256StarStar(25).NextBytes(data);
+        for (var length = 0; length <= 300; length++)
+        {// Also vary the alignment of the input.
+            var input = data.AsSpan(length % 17, length);
+            Assert.Equal(SHA3_256.HashData(input), Sha3Helper.Get256ByteArray(input));
+            Assert.Equal(SHA3_384.HashData(input), Sha3Helper.Get384ByteArray(input));
+            Assert.Equal(SHA3_512.HashData(input), Sha3Helper.Get512ByteArray(input));
+        }
+    }
+
+    /// <summary>
+    /// The input is absorbed 32, 8 and 1 bytes at a time, depending on the position in the block and on the remaining length;
+    /// two updates split at every position reach every combination.
+    /// </summary>
+    [Fact]
+    public void EverySplitMatchesOneShot()
+    {
+        var data = new byte[(2 * 144) + 40]; // More than two blocks of the largest rate.
+        new Xoshiro256StarStar(26).NextBytes(data);
+        foreach (var sha3 in new Sha3[] { new Sha3_224(), new Sha3_256(), new Sha3_384(), new Sha3_512() })
+        {
+            var expected = sha3.GetHash(data);
+            for (var split = 0; split <= data.Length; split++)
+            {
+                sha3.HashInitialize();
+                sha3.HashUpdate(data.AsSpan(0, split));
+                sha3.HashUpdate(data.AsSpan(split));
+                Assert.Equal(expected, sha3.HashFinal());
+            }
+        }
+    }
+
+    [Fact]
     public void SpanOverloadsRejectShortOutput()
     {
         var buffer = new byte[80];
