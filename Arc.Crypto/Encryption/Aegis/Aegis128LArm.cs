@@ -13,6 +13,8 @@ internal static class Aegis128LArm
 {
     internal static bool IsSupported() => Aes.IsSupported;
 
+    // Not inlined, for the same reason as in Aegis128Lx86.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     internal static void Encrypt(Span<byte> ciphertext, ReadOnlySpan<byte> plaintext, ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> key, ReadOnlySpan<byte> associatedData, int tagSize)
     {
         Init(key, nonce, out var s0, out var s1, out var s2, out var s3, out var s4, out var s5, out var s6, out var s7);
@@ -63,6 +65,8 @@ internal static class Aegis128LArm
         }
     }
 
+    // Not inlined, for the same reason as in Aegis128Lx86.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     internal static bool Decrypt(Span<byte> plaintext, ReadOnlySpan<byte> ciphertext, ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> key, ReadOnlySpan<byte> associatedData, int tagSize)
     {
         Init(key, nonce, out var s0, out var s1, out var s2, out var s3, out var s4, out var s5, out var s6, out var s7);

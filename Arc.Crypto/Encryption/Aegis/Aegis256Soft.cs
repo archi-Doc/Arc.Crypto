@@ -10,6 +10,8 @@ namespace Arc.Crypto;
 [SkipLocalsInit]
 internal static class Aegis256Soft
 {
+    // Not inlined, for the same reason as in Aegis256x86.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     internal static void Encrypt(Span<byte> ciphertext, ReadOnlySpan<byte> plaintext, ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> key, ReadOnlySpan<byte> associatedData, int tagSize)
     {
         Init(key, nonce, out var s0, out var s1, out var s2, out var s3, out var s4, out var s5);
@@ -55,6 +57,8 @@ internal static class Aegis256Soft
         }
     }
 
+    // Not inlined, for the same reason as in Aegis256x86.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     internal static bool Decrypt(Span<byte> plaintext, ReadOnlySpan<byte> ciphertext, ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> key, ReadOnlySpan<byte> associatedData, int tagSize)
     {
         Init(key, nonce, out var s0, out var s1, out var s2, out var s3, out var s4, out var s5);
