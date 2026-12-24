@@ -13,17 +13,18 @@ using System.Runtime.InteropServices;
 namespace Arc.Crypto;
 
 /// <summary>
-/// xxHash64 (XXH64, seed 0). Not cryptographic.
+/// xxHash64 (XXH64) with the seed 0, a fast non-cryptographic hash. For new code, <see cref="XxHash3"/> is usually faster.
 /// </summary>
 /// <remarks>
-/// <see cref="GetHash(ReadOnlySpan{byte})"/>, <see cref="GetHash(byte[], int, int)"/> and <see cref="HashFinal"/> return the value in native byte order (<see cref="BitConverter.GetBytes(ulong)"/>), which is little-endian on common platforms;
-/// there it is the reverse of System.IO.Hashing.XxHash64 and <see cref="XxHash3"/>, which use big-endian.<br/>
-/// <see cref="HashFinal"/> does not reset the state; call <see cref="HashInitialize"/> to start a new hash.
+/// For one-shot use, call <see cref="Hash64(ReadOnlySpan{byte})"/>, which is thread-safe and does not allocate. Instances (<see cref="IHash"/>) are not thread-safe.<br/>
+/// The numeric values are the same as those of System.IO.Hashing.XxHash64. Methods that return a byte array use native byte order (<see cref="BitConverter.GetBytes(ulong)"/>),
+/// which is little-endian on common platforms and therefore the reverse of System.IO.Hashing.XxHash64 and <see cref="XxHash3"/> (big-endian).<br/>
+/// <see cref="HashFinal"/> does not reset the state; call <see cref="HashInitialize"/> before the next calculation.
 /// </remarks>
 public unsafe partial class XxHash64 : XxHashBase, IHash
 {
     /// <summary>
-    /// Length of the hash in bytes.
+    /// The hash size in bytes (8).
     /// </summary>
     public const int HashLength = 8;
 
@@ -53,10 +54,10 @@ public unsafe partial class XxHash64 : XxHashBase, IHash
     public bool IsCryptographic => false;
 
     /// <summary>
-    /// Static function: Calculates a 64bit hash from the given data.
+    /// Computes the xxHash64 value.
     /// </summary>
-    /// <param name="input">The read-only span that contains input data.</param>
-    /// <returns>A 64bit hash.</returns>
+    /// <param name="input">The data to hash.</param>
+    /// <returns>The 64-bit hash.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static unsafe ulong Hash64(ReadOnlySpan<byte> input)
     {
@@ -67,10 +68,10 @@ public unsafe partial class XxHash64 : XxHashBase, IHash
     }
 
     /// <summary>
-    /// Static function: Calculates a 64bit hash of the string's raw UTF-16 bytes (not UTF-8). A <see langword="null"/> string is treated as empty.
+    /// Computes the xxHash64 value of the string's raw UTF-16 bytes, not of its UTF-8 bytes. A <see langword="null"/> string is treated as empty.
     /// </summary>
     /// <param name="str">The string to hash.</param>
-    /// <returns>A 64bit hash.</returns>
+    /// <returns>The 64-bit hash.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static unsafe ulong Hash64(string str) => Hash64(MemoryMarshal.Cast<char, byte>(str));
 
@@ -104,7 +105,10 @@ public unsafe partial class XxHash64 : XxHashBase, IHash
     /// <inheritdoc/>
     public void HashUpdate(byte[] input, int inputOffset, int inputCount) => this.HashUpdate(input.AsSpan(inputOffset, inputCount));
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Returns the hash of the appended data in native byte order. The state is not reset.
+    /// </summary>
+    /// <returns>A new 8-byte array that contains the hash.</returns>
     public byte[] HashFinal()
     {
         fixed (XXH64_state* state = &this.state)
@@ -328,12 +332,13 @@ public unsafe partial class XxHash64 : XxHashBase, IHash
 }
 
 /// <summary>
-/// xxHash32 (XXH32, seed 0). Not cryptographic.
+/// xxHash32 (XXH32) with the seed 0, a fast non-cryptographic hash. For new code, <see cref="XxHash3"/> is usually faster on 64-bit platforms.
 /// </summary>
 /// <remarks>
-/// <see cref="GetHash(ReadOnlySpan{byte})"/>, <see cref="GetHash(byte[], int, int)"/> and <see cref="HashFinal"/> return the value in native byte order (<see cref="BitConverter.GetBytes(uint)"/>), which is little-endian on common platforms;
-/// there it is the reverse of System.IO.Hashing.XxHash32, which uses big-endian.<br/>
-/// <see cref="HashFinal"/> does not reset the state; call <see cref="HashInitialize"/> to start a new hash.
+/// For one-shot use, call <see cref="Hash32(ReadOnlySpan{byte})"/>, which is thread-safe and does not allocate. Instances (<see cref="IHash"/>) are not thread-safe.<br/>
+/// The numeric values are the same as those of System.IO.Hashing.XxHash32. Methods that return a byte array use native byte order (<see cref="BitConverter.GetBytes(uint)"/>),
+/// which is little-endian on common platforms and therefore the reverse of System.IO.Hashing.XxHash32 (big-endian).<br/>
+/// <see cref="HashFinal"/> does not reset the state; call <see cref="HashInitialize"/> before the next calculation.
 /// </remarks>
 public unsafe class XxHash32 : XxHashBase, IHash
 {
@@ -363,10 +368,10 @@ public unsafe class XxHash32 : XxHashBase, IHash
     public bool IsCryptographic => false;
 
     /// <summary>
-    /// Static function: Calculates a 32bit hash from the given data.
+    /// Computes the xxHash32 value.
     /// </summary>
-    /// <param name="input">The read-only span that contains input data.</param>
-    /// <returns>A 32bit hash.</returns>
+    /// <param name="input">The data to hash.</param>
+    /// <returns>The 32-bit hash.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static unsafe uint Hash32(ReadOnlySpan<byte> input)
     {
@@ -377,10 +382,10 @@ public unsafe class XxHash32 : XxHashBase, IHash
     }
 
     /// <summary>
-    /// Static function: Calculates a 32bit hash of the string's raw UTF-16 bytes (not UTF-8). A <see langword="null"/> string is treated as empty.
+    /// Computes the xxHash32 value of the string's raw UTF-16 bytes, not of its UTF-8 bytes. A <see langword="null"/> string is treated as empty.
     /// </summary>
     /// <param name="str">The string to hash.</param>
-    /// <returns>A 32bit hash.</returns>
+    /// <returns>The 32-bit hash.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static unsafe uint Hash32(string str) => Hash32(MemoryMarshal.Cast<char, byte>(str));
 
@@ -414,7 +419,10 @@ public unsafe class XxHash32 : XxHashBase, IHash
     /// <inheritdoc/>
     public void HashUpdate(byte[] input, int inputOffset, int inputCount) => this.HashUpdate(input.AsSpan(inputOffset, inputCount));
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Returns the hash of the appended data in native byte order. The state is not reset.
+    /// </summary>
+    /// <returns>A new 4-byte array that contains the hash.</returns>
     public byte[] HashFinal()
     {
         fixed (XXH32_state* state = &this.state)
@@ -611,7 +619,7 @@ public unsafe class XxHash32 : XxHashBase, IHash
 }
 
 /// <summary>
-/// Base class for xxHash 32/64 bit. Do not use directly.
+/// Base class of <see cref="XxHash32"/> and <see cref="XxHash64"/>. Do not use it directly.
 /// </summary>
 public unsafe class XxHashBase
 {

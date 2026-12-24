@@ -3,14 +3,17 @@
 namespace Arc.Crypto;
 
 /// <summary>
-/// Represents a pseudo-random number generator based on 64-bit Xorshift (shifts 13, 7, 17).<br/>
-/// This class is NOT thread-safe.<br/>
-/// Consider using a <see langword="lock"/> statement or <see cref="RandomVault"/> in multi-threaded applications.
+/// The 64-bit Xorshift pseudo-random number generator (shifts 13, 7, 17). It is very simple; <see cref="Xoshiro256StarStar"/> has better statistical quality.
 /// </summary>
+/// <remarks>
+/// Not cryptographically secure; use <see cref="RandomVault.Default"/> for secrets.<br/>
+/// Not thread-safe; use one instance per thread, or wrap it in a <see cref="RandomVault"/>.<br/>
+/// Unlike the other generators, the constructor without a seed uses a FIXED seed, so every such instance gives the same sequence.
+/// </remarks>
 public class Xorshift : RandomUInt64Base
 {
     /// <summary>
-    /// Advances a 32-bit Xorshift state in place. A zero state is set to 2463534242 instead of being advanced.
+    /// Low-level: advances a 32-bit Xorshift state in place. The new state is the random value. A zero state becomes 2463534242.
     /// </summary>
     /// <param name="x">The state to advance.</param>
     public static void NextState32(ref uint x)
@@ -27,10 +30,10 @@ public class Xorshift : RandomUInt64Base
     }
 
     /// <summary>
-    /// Advances a 32-bit Xorshift state. A zero state yields 2463534242 instead of being advanced.
+    /// Low-level: returns the 32-bit Xorshift state that follows <paramref name="x"/>. The new state is the random value. A zero state gives 2463534242.
     /// </summary>
     /// <param name="x">The current state.</param>
-    /// <returns>The next state.</returns>
+    /// <returns>The next state. It is never zero.</returns>
     public static uint NextState32(uint x)
     {
         if (x == 0)
@@ -45,7 +48,7 @@ public class Xorshift : RandomUInt64Base
     }
 
     /// <summary>
-    /// Advances a 64-bit Xorshift state in place. A zero state is set to 88172645463325252 instead of being advanced.
+    /// Low-level: advances a 64-bit Xorshift state in place. The new state is the random value. A zero state becomes 88172645463325252.
     /// </summary>
     /// <param name="x">The state to advance.</param>
     public static void NextState64(ref ulong x)
@@ -62,10 +65,10 @@ public class Xorshift : RandomUInt64Base
     }
 
     /// <summary>
-    /// Advances a 64-bit Xorshift state. A zero state yields 88172645463325252 instead of being advanced.
+    /// Low-level: returns the 64-bit Xorshift state that follows <paramref name="x"/>. The new state is the random value. A zero state gives 88172645463325252.
     /// </summary>
     /// <param name="x">The current state.</param>
-    /// <returns>The next state.</returns>
+    /// <returns>The next state. It is never zero.</returns>
     public static ulong NextState64(ulong x)
     {
         if (x == 0)
@@ -80,8 +83,7 @@ public class Xorshift : RandomUInt64Base
     }
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="Xorshift"/> class.<br/>
-    /// The generator is initialized with the seed 88172645463325252UL.
+    /// Initializes a new instance of the <see cref="Xorshift"/> class with the FIXED seed 88172645463325252. Every instance created this way gives the same sequence; pass a seed to get a different one.
     /// </summary>
     public Xorshift()
         : this(0)
@@ -89,9 +91,9 @@ public class Xorshift : RandomUInt64Base
     }
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="Xorshift"/> class with the specified seed.
+    /// Initializes a new instance of the <see cref="Xorshift"/> class with the specified seed. The same seed always gives the same sequence.
     /// </summary>
-    /// <param name="seed">The initial state. Zero is replaced with 88172645463325252.</param>
+    /// <param name="seed">The initial state. 0 is replaced with 88172645463325252.</param>
     public Xorshift(ulong seed)
     {
         if (seed == 0)
@@ -105,9 +107,9 @@ public class Xorshift : RandomUInt64Base
     }
 
     /// <summary>
-    /// Generates the next random 64-bit unsigned integer.
+    /// Returns a random integer in [1, 2^64-1]. Zero never occurs because the state is never zero.
     /// </summary>
-    /// <returns>A random 64-bit unsigned integer.</returns>
+    /// <returns>A non-zero 64-bit unsigned integer.</returns>
     public override ulong NextUInt64()
     {
         var x = this.seed;

@@ -11,12 +11,12 @@ namespace Arc.Crypto.EC;
 #pragma warning disable SA1405 // Debug.Assert should provide message text
 
 /// <summary>
-/// The secp256r1 (NIST P-256) elliptic curve.
+/// The secp256r1 elliptic curve, also known as NIST P-256 and prime256v1. Use the shared <see cref="Instance"/>; see <see cref="ECCurveBase"/> for the operations and data formats.
 /// </summary>
 public class Secp256r1Curve : ECCurveBase
 {
     /// <summary>
-    /// The number of 32-bit words in a field element.
+    /// The number of 32-bit words in a field element (8).
     /// </summary>
     public const int P256UIntLength = 8;
 
@@ -41,12 +41,12 @@ public class Secp256r1Curve : ECCurveBase
     public const string HexOrder = "FFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551";
 
     /// <summary>
-    /// The shared instance of the secp256r1 curve.
+    /// The shared, thread-safe instance.
     /// </summary>
     public static readonly Secp256r1Curve Instance = new();
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="Secp256r1Curve"/> class.
+    /// Initializes a new instance of the <see cref="Secp256r1Curve"/> class. Prefer the shared <see cref="Instance"/>.
     /// </summary>
     public Secp256r1Curve()
         : base(P256UIntLength, HexQ, HexA, HexB, HexOrder)

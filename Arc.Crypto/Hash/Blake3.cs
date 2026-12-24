@@ -6,25 +6,26 @@ using System.Runtime.InteropServices;
 namespace Arc.Crypto;
 
 /// <summary>
-/// Provides methods for computing BLAKE3 cryptographic hashes.
+/// One-shot BLAKE3 with a 256-bit digest. A good default for fast cryptographic hashing.
 /// </summary>
 /// <remarks>
-/// This class includes methods for computing 256-bit BLAKE3 hashes.
-/// The hash can be returned in various formats including byte arrays, tuples of unsigned 64-bit words, and custom structs.
+/// All methods are thread-safe. The <c>Span</c>, <c>UInt64</c> and <c>Struct</c> methods do not allocate.<br/>
+/// For data supplied in parts, keyed hashing, key derivation or output longer than 32 bytes, use <see cref="Blake3Hasher"/>.<br/>
+/// Do not hash passwords with it; use <see cref="CryptoPasswordHash"/>.
 /// </remarks>
 public static class Blake3
 {
     /// <summary>
-    /// The size of the BLAKE3 hash in bytes.
+    /// The digest size in bytes (32).
     /// </summary>
     public const int HashLength = 32;
     internal const int LimitPreemptive = 1024;
 
     /// <summary>
-    /// Computes the BLAKE3 hash of the input data and returns the hash as a byte array.
+    /// Computes the BLAKE3 hash.
     /// </summary>
-    /// <param name="input">The input data to hash.</param>
-    /// <returns>A 32-byte array containing the BLAKE3 hash.</returns>
+    /// <param name="input">The data to hash.</param>
+    /// <returns>A new 32-byte array that contains the digest.</returns>
     public static byte[] Get256ByteArray(ReadOnlySpan<byte> input)
     {
         var output = new byte[HashLength];
@@ -46,10 +47,10 @@ public static class Blake3
     }*/
 
     /// <summary>
-    /// Computes the BLAKE3 hash of the input data and returns the hash as a tuple of four ulong values.
+    /// Computes the BLAKE3 hash as four 64-bit words.
     /// </summary>
-    /// <param name="input">The input data to hash.</param>
-    /// <returns>The hash as four unsigned 64-bit words in native byte order.</returns>
+    /// <param name="input">The data to hash.</param>
+    /// <returns>The digest bytes read as 64-bit words in native byte order. Store the digest bytes instead if the value must be portable.</returns>
     public static (ulong Hash0, ulong Hash1, ulong Hash2, ulong Hash3) Get256UInt64(ReadOnlySpan<byte> input)
     {
         Span<ulong> hash = stackalloc ulong[4];
@@ -58,10 +59,10 @@ public static class Blake3
     }
 
     /// <summary>
-    /// Computes the BLAKE3 hash of the input data and returns the hash as a Struct256.
+    /// Computes the BLAKE3 hash as a <see cref="Struct256"/> (from Arc.Collections, namespace <c>Arc</c>).
     /// </summary>
-    /// <param name="input">The input data to hash.</param>
-    /// <returns>A Struct256 containing the BLAKE3 hash.</returns>
+    /// <param name="input">The data to hash.</param>
+    /// <returns>A <see cref="Struct256"/> that contains the digest bytes. Read them with <see cref="Struct256.AsSpan"/>.</returns>
     public static unsafe Struct256 Get256Struct(ReadOnlySpan<byte> input)
     {
         Struct256 st;
@@ -71,11 +72,11 @@ public static class Blake3
     }
 
     /// <summary>
-    /// Computes the BLAKE3 hash of the input data and writes the hash to the output span.
+    /// Computes the BLAKE3 hash and writes the digest to <paramref name="output"/>.
     /// </summary>
-    /// <param name="input">The input data to hash.</param>
-    /// <param name="output">The span to write the 32-byte BLAKE3 hash to.</param>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="output"/> is not 32 bytes long.</exception>
+    /// <param name="input">The data to hash.</param>
+    /// <param name="output">The output buffer. The size must be exactly <see cref="HashLength"/> (32 bytes).</param>
+    /// <exception cref="ArgumentOutOfRangeException">The size of <paramref name="output"/> is not 32 bytes.</exception>
     public static unsafe void Get256Span(ReadOnlySpan<byte> input, Span<byte> output)
     {
         if (output.Length != HashLength)

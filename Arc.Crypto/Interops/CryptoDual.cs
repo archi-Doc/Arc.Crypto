@@ -6,20 +6,37 @@ using Arc.Crypto.Ed25519;
 namespace Arc.Crypto;
 
 /// <summary>
-/// Makes Ed25519 (signature) and X25519 (encryption) public keys interchangeable.<br/>
-/// Converting an Ed25519 public key to X25519 discards the sign of x, so the reverse conversion is ambiguous.
-/// CryptoDual stores that sign in the unused top bit (bit 7 of byte 31) of the X25519 public key, which makes the conversion reversible.<br/>
-/// X25519 ignores this bit, so these keys work with <see cref="CryptoBox"/>, but they are not canonical X25519 encodings. Compare them with <see cref="BoxPublicKeyEquals"/>.
+/// Derives an Ed25519 signing key pair (for <see cref="CryptoSign"/>) and an X25519 encryption key pair (for <see cref="CryptoBox"/>) from one seed,
+/// and converts between them. Publishing either public key is enough to recover the other.
 /// </summary>
+/// <remarks>
+/// A standard X25519 public key does not contain the sign of the Ed25519 x coordinate, so it cannot be converted back.
+/// CryptoDual stores that sign in the unused top bit (bit 7 of byte 31) of the encryption public key.<br/>
+/// X25519 ignores this bit, so the keys work with <see cref="CryptoBox"/>, but they are not standard X25519 encodings. Compare them with <see cref="BoxPublicKeyEquals"/>, not byte by byte.<br/>
+/// The conversions do not check that a public key is valid. All methods are thread-safe.
+/// </remarks>
+/// <example>
+/// <code>
+/// var signSecretKey = new byte[CryptoSign.SecretKeySize];
+/// var signPublicKey = new byte[CryptoSign.PublicKeySize];
+/// var boxSecretKey = new byte[CryptoBox.SecretKeySize];
+/// var boxPublicKey = new byte[CryptoBox.PublicKeySize];
+/// CryptoDual.CreateKeyPair(signSecretKey, signPublicKey, boxSecretKey, boxPublicKey);
+///
+/// // The other side recovers the signing public key from the encryption public key.
+/// var recovered = new byte[CryptoSign.PublicKeySize];
+/// CryptoDual.ConvertBoxPublicKeyToSign(boxPublicKey, recovered);
+/// </code>
+/// </example>
 public static class CryptoDual
 {
     /// <summary>
-    /// Generates a new key pair for both signature and encryption using a random seed.
+    /// Creates a signing key pair and an encryption key pair from a random seed.
     /// </summary>
-    /// <param name="signSecretKey64">A span to hold the signature secret key. The size must be <see cref="CryptoSign.SecretKeySize"/> (64 bytes).</param>
-    /// <param name="signPublicKey32">A span to hold the signature public key. The size must be <see cref="CryptoSign.PublicKeySize"/> (32 bytes).</param>
-    /// <param name="boxSecretKey32">A span to hold the encryption secret key. The size must be <see cref="CryptoBox.SecretKeySize"/> (32 bytes).</param>
-    /// <param name="boxPublicKey32">A span to hold the encryption public key, with the Ed25519 sign bit in its top bit. The size must be <see cref="CryptoBox.PublicKeySize"/> (32 bytes).</param>
+    /// <param name="signSecretKey64">The buffer that receives the Ed25519 secret key. The size must be <see cref="CryptoSign.SecretKeySize"/> (64 bytes).</param>
+    /// <param name="signPublicKey32">The buffer that receives the Ed25519 public key. The size must be <see cref="CryptoSign.PublicKeySize"/> (32 bytes).</param>
+    /// <param name="boxSecretKey32">The buffer that receives the X25519 secret key. The size must be <see cref="CryptoBox.SecretKeySize"/> (32 bytes).</param>
+    /// <param name="boxPublicKey32">The buffer that receives the X25519 public key, with the Ed25519 sign bit in its top bit. The size must be <see cref="CryptoBox.PublicKeySize"/> (32 bytes).</param>
     /// <exception cref="ArgumentOutOfRangeException">The size of a span is invalid.</exception>
     public static void CreateKeyPair(Span<byte> signSecretKey64, Span<byte> signPublicKey32, Span<byte> boxSecretKey32, Span<byte> boxPublicKey32)
     {
@@ -36,13 +53,13 @@ public static class CryptoDual
     }
 
     /// <summary>
-    /// Generates key pairs for both signature and encryption from one seed. The seed may overlap the outputs.
+    /// Creates a signing key pair and an encryption key pair from a seed. The same seed always gives the same keys.
     /// </summary>
-    /// <param name="seed32">The seed used to generate the key pair. The size must be <see cref="CryptoSign.SeedSize"/> (32 bytes).</param>
-    /// <param name="signSecretKey64">A span to hold the signature secret key. The size must be <see cref="CryptoSign.SecretKeySize"/> (64 bytes).</param>
-    /// <param name="signPublicKey32">A span to hold the signature public key. The size must be <see cref="CryptoSign.PublicKeySize"/> (32 bytes).</param>
-    /// <param name="boxSecretKey32">A span to hold the encryption secret key. The size must be <see cref="CryptoBox.SecretKeySize"/> (32 bytes).</param>
-    /// <param name="boxPublicKey32">A span to hold the encryption public key, with the Ed25519 sign bit in its top bit. The size must be <see cref="CryptoBox.PublicKeySize"/> (32 bytes).</param>
+    /// <param name="seed32">The secret seed. The size must be <see cref="CryptoSign.SeedSize"/> (32 bytes). It may overlap the outputs.</param>
+    /// <param name="signSecretKey64">The buffer that receives the Ed25519 secret key. The size must be <see cref="CryptoSign.SecretKeySize"/> (64 bytes).</param>
+    /// <param name="signPublicKey32">The buffer that receives the Ed25519 public key. The size must be <see cref="CryptoSign.PublicKeySize"/> (32 bytes).</param>
+    /// <param name="boxSecretKey32">The buffer that receives the X25519 secret key. The size must be <see cref="CryptoBox.SecretKeySize"/> (32 bytes).</param>
+    /// <param name="boxPublicKey32">The buffer that receives the X25519 public key, with the Ed25519 sign bit in its top bit. The size must be <see cref="CryptoBox.PublicKeySize"/> (32 bytes).</param>
     /// <exception cref="ArgumentOutOfRangeException">The size of a span is invalid.</exception>
     public static void CreateKeyPair(ReadOnlySpan<byte> seed32, Span<byte> signSecretKey64, Span<byte> signPublicKey32, Span<byte> boxSecretKey32, Span<byte> boxPublicKey32)
     {
@@ -99,11 +116,11 @@ public static class CryptoDual
     }
 
     /// <summary>
-    /// Converts a signature secret key(64) to an encryption secret key(32). Input and output may overlap.<br/>
-    /// Only the seed (first 32 bytes) is used. The result is SHA-512(seed)[0..32], which X25519 clamps on use.
+    /// Converts an Ed25519 secret key to the matching X25519 secret key.<br/>
+    /// The result is SHA-512(seed)[0..32], the same as <see cref="CryptoBox.CreateKeyPair(ReadOnlySpan{byte}, Span{byte}, Span{byte})"/> produces from the seed.
     /// </summary>
-    /// <param name="signSecretKey64">The signature secret key. The size must be <see cref="CryptoSign.SecretKeySize"/>(64 bytes).</param>
-    /// <param name="boxSecretKey32">A span to hold the encryption secret key. The size must be <see cref="CryptoBox.SecretKeySize"/>(32 bytes).</param>
+    /// <param name="signSecretKey64">The Ed25519 secret key; only its seed (the first 32 bytes) is used. The size must be <see cref="CryptoSign.SecretKeySize"/> (64 bytes).</param>
+    /// <param name="boxSecretKey32">The buffer that receives the X25519 secret key. The size must be <see cref="CryptoBox.SecretKeySize"/> (32 bytes). It may overlap the input.</param>
     /// <exception cref="ArgumentOutOfRangeException">The size of a span is invalid.</exception>
     public static void ConvertSignSecretKeyToBox(ReadOnlySpan<byte> signSecretKey64, Span<byte> boxSecretKey32)
     {
@@ -125,11 +142,10 @@ public static class CryptoDual
     }
 
     /// <summary>
-    /// Converts a signature public key(32) to an encryption public key(32).
-    /// Input and output may overlap; the additional sign bit is preserved. The input key is not validated.
+    /// Converts an Ed25519 public key to the matching encryption public key, with the sign bit in its top bit. The input is not validated.
     /// </summary>
-    /// <param name="signPublicKey32">The signature public key. The size must be <see cref="CryptoSign.PublicKeySize"/>(32 bytes).</param>
-    /// <param name="boxPublicKey32">A span to hold the encryption public key. The size must be <see cref="CryptoBox.PublicKeySize"/>(32 bytes).</param>
+    /// <param name="signPublicKey32">The Ed25519 public key. The size must be <see cref="CryptoSign.PublicKeySize"/> (32 bytes).</param>
+    /// <param name="boxPublicKey32">The buffer that receives the encryption public key. The size must be <see cref="CryptoBox.PublicKeySize"/> (32 bytes). It may overlap the input.</param>
     /// <exception cref="ArgumentOutOfRangeException">The size of a span is invalid.</exception>
     public static void ConvertSignPublicKeyToBox(ReadOnlySpan<byte> signPublicKey32, Span<byte> boxPublicKey32)
     {
@@ -160,11 +176,13 @@ public static class CryptoDual
     }
 
     /// <summary>
-    /// Converts a CryptoDual encryption public key to a signature public key, preserving the added sign bit.
-    /// Input and output may overlap. The input key is not validated.
+    /// Converts an encryption public key created by <see cref="CryptoDual"/> back to the Ed25519 public key. The input is not validated.
     /// </summary>
-    /// <param name="boxPublicKey32">The encryption public key. The size must be <see cref="CryptoBox.PublicKeySize"/>(32 bytes).</param>
-    /// <param name="signPublicKey32">A span to hold the signature public key. The size must be <see cref="CryptoSign.PublicKeySize"/>(32 bytes).</param>
+    /// <remarks>
+    /// The result is correct only if the key contains the sign bit. A key from <see cref="CryptoBox.CreateKeyPair(Span{byte}, Span{byte})"/> does not.
+    /// </remarks>
+    /// <param name="boxPublicKey32">The encryption public key from <see cref="CryptoDual"/>. The size must be <see cref="CryptoBox.PublicKeySize"/> (32 bytes).</param>
+    /// <param name="signPublicKey32">The buffer that receives the Ed25519 public key. The size must be <see cref="CryptoSign.PublicKeySize"/> (32 bytes). It may overlap the input.</param>
     /// <exception cref="ArgumentOutOfRangeException">The size of a span is invalid.</exception>
     public static void ConvertBoxPublicKeyToSign(ReadOnlySpan<byte> boxPublicKey32, Span<byte> signPublicKey32)
     {
@@ -191,13 +209,12 @@ public static class CryptoDual
     }
 
     /// <summary>
-    /// Compares two encryption public keys, ignoring the CryptoDual sign bit (bit 7 of the last byte).<br/>
-    /// A CryptoDual key and the matching standard X25519 key therefore compare equal. The comparison is not constant-time.
+    /// Compares two encryption public keys, ignoring the sign bit that <see cref="CryptoDual"/> adds. A CryptoDual key and the matching standard X25519 key are equal.
     /// </summary>
     /// <param name="publicKey1">The first encryption public key. The size must be <see cref="CryptoBox.PublicKeySize"/> (32 bytes).</param>
     /// <param name="publicKey2">The second encryption public key. The size must be <see cref="CryptoBox.PublicKeySize"/> (32 bytes).</param>
-    /// <returns><see langword="true"/> if the keys are equal apart from the sign bit; otherwise, <see langword="false"/>.</returns>
-    /// <exception cref="ArgumentOutOfRangeException">The size of <paramref name="publicKey1"/> or <paramref name="publicKey2"/> is not <see cref="CryptoBox.PublicKeySize"/>.</exception>
+    /// <returns><see langword="true"/> if the keys are equal apart from the sign bit; otherwise, <see langword="false"/>. The comparison is not constant-time.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The size of a span is invalid.</exception>
     public static bool BoxPublicKeyEquals(ReadOnlySpan<byte> publicKey1, ReadOnlySpan<byte> publicKey2)
     {
         if (publicKey1.Length != CryptoBox.PublicKeySize)

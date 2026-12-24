@@ -7,11 +7,11 @@ using System.Security.Cryptography;
 namespace Arc.Crypto;
 
 /// <summary>
-/// A high-performance cryptographically secure pseudo-random number generator that outputs the AEGIS-256 keystream.<br/>
-/// Every 1024 output bytes, the key and nonce are replaced with 64 unused keystream bytes mixed with fresh <see cref="RandomNumberGenerator"/> bytes.<br/>
-/// Please note that this is not thread-safe; use <see cref="RandomVault.Aegis"/> for concurrent access.
+/// A fast, cryptographically secure random byte generator that outputs the AEGIS-256 keystream.<br/>
+/// It is not thread-safe and only generates bytes. In most cases, use <see cref="RandomVault.Default"/>, which is built on it, is thread-safe, and also generates numbers.
 /// </summary>
 /// <remarks>
+/// Every 1024 output bytes, the key and nonce are replaced with 64 unused keystream bytes mixed with fresh <see cref="RandomNumberGenerator"/> bytes. The output cannot be reproduced from a seed.<br/>
 /// When hardware AES (x86 AES-NI or ARMv8 AES) is unavailable or disabled, the portable fallback uses lookup tables and is not constant-time,
 /// so it may leak secret state through cache-timing side channels.
 /// </remarks>
@@ -36,7 +36,7 @@ public class AegisRandom
     #endregion
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="AegisRandom"/> class.
+    /// Initializes a new instance of the <see cref="AegisRandom"/> class with a key from <see cref="RandomNumberGenerator"/>.
     /// </summary>
     public AegisRandom()
     {
@@ -44,9 +44,9 @@ public class AegisRandom
     }
 
     /// <summary>
-    /// Fills the elements of a specified span of bytes with random numbers.
+    /// Fills the span with cryptographically secure random bytes.
     /// </summary>
-    /// <param name="destination">The span to fill with random numbers.</param>
+    /// <param name="destination">The span to fill. It may be empty.</param>
     public void NextBytes(Span<byte> destination)
     {
         while (destination.Length > 0)

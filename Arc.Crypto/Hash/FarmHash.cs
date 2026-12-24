@@ -14,14 +14,23 @@ using static System.Numerics.BitOperations;
 namespace Arc.Crypto;
 
 /// <summary>
-/// An allocation-free, incremental 64-bit FarmHash.<br/>
-/// Usage: <c>var farm = default(FarmHash);</c> then <c>farm.Append(data);</c> repeatedly and <c>var hash = farm.FinalizeHash();</c>.<br/>
-/// The result is identical to <see cref="Hash64(ReadOnlySpan{byte})"/> over the concatenated input.
-/// Call <see cref="Reset"/> to start a new hash.
+/// FarmHash64, a fast non-cryptographic hash. The static <c>Hash64</c> methods hash data in one call; an instance hashes data supplied in parts, without allocation.
 /// </summary>
 /// <remarks>
-/// <see cref="Hash64(ReadOnlySpan{byte})"/> computes farmhashxo::Hash64 from Google's FarmHash; the values do not depend on the platform.
+/// The values are those of farmhashxo::Hash64 in Google's FarmHash and do not depend on the platform. There is no seed, so do not use it where an attacker can choose the input.<br/>
+/// Incremental use: start with <c>default(FarmHash)</c>, call <c>Append</c> any number of times, then call <see cref="FinalizeHash"/>. Call <see cref="Reset"/> before hashing other data.<br/>
+/// This is a mutable <see langword="ref"/> struct: pass it by <see langword="ref"/>, because a copy has its own state. Instances are not thread-safe; the static methods are.
 /// </remarks>
+/// <example>
+/// <code>
+/// ulong hash = FarmHash.Hash64(data);
+///
+/// var farm = default(FarmHash);
+/// farm.Append(part1);
+/// farm.Append(part2);
+/// ulong hash2 = farm.FinalizeHash(); // Same as Hash64(part1 + part2).
+/// </code>
+/// </example>
 public unsafe ref struct FarmHash
 {
     private const ulong K0 = 0xc3a5c85c97cb3127UL;
@@ -46,10 +55,10 @@ public unsafe ref struct FarmHash
     private ulong x, y, z, v0, v1, w0, w1, u;
 
     /// <summary>
-    /// Static function: Calculates a 64bit hash from the given data.
+    /// Computes the 64-bit FarmHash.
     /// </summary>
-    /// <param name="input">The read-only span that contains input data.</param>
-    /// <returns>A 64bit hash.</returns>
+    /// <param name="input">The data to hash.</param>
+    /// <returns>The 64-bit hash.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static ulong Hash64(ReadOnlySpan<byte> input)
     {
@@ -60,23 +69,23 @@ public unsafe ref struct FarmHash
     }
 
     /// <summary>
-    /// Static function: Calculates a 64bit hash of the characters' raw UTF-16 bytes (not UTF-8).
+    /// Computes the 64-bit FarmHash of the characters' raw UTF-16 bytes, not of their UTF-8 bytes.
     /// </summary>
     /// <param name="input">The characters to hash.</param>
-    /// <returns>A 64bit hash.</returns>
+    /// <returns>The 64-bit hash.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static ulong Hash64(ReadOnlySpan<char> input) => Hash64(MemoryMarshal.AsBytes(input));
 
     /// <summary>
-    /// Static function: Calculates a 64bit hash of the string's raw UTF-16 bytes (not UTF-8). A <see langword="null"/> string is treated as empty.
+    /// Computes the 64-bit FarmHash of the string's raw UTF-16 bytes, not of its UTF-8 bytes. A <see langword="null"/> string is treated as empty.
     /// </summary>
     /// <param name="str">The string to hash.</param>
-    /// <returns>A 64bit hash.</returns>
+    /// <returns>The 64-bit hash.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static ulong Hash64(string str) => Hash64(MemoryMarshal.AsBytes(str.AsSpan()));
 
     /// <summary>
-    /// Resets the state so the instance can be reused. Not required for a fresh <c>default(FarmHash)</c>.
+    /// Discards the appended data, so that the instance can hash other data. A new <c>default(FarmHash)</c> does not need it.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Reset()
@@ -86,9 +95,9 @@ public unsafe ref struct FarmHash
     }
 
     /// <summary>
-    /// Appends data to the hash.
+    /// Appends data to the hash. It can be called any number of times.
     /// </summary>
-    /// <param name="input">The read-only span that contains input data.</param>
+    /// <param name="input">The data to append.</param>
     public void Append(ReadOnlySpan<byte> input)
     {
         if (input.IsEmpty)
@@ -160,16 +169,16 @@ public unsafe ref struct FarmHash
     }
 
     /// <summary>
-    /// Appends characters (as raw UTF-16 bytes) to the hash.
+    /// Appends the characters' raw UTF-16 bytes to the hash. It can be called any number of times.
     /// </summary>
-    /// <param name="input">The read-only span that contains input data.</param>
+    /// <param name="input">The characters to append.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Append(ReadOnlySpan<char> input) => this.Append(MemoryMarshal.AsBytes(input));
 
     /// <summary>
-    /// Gets the hash of the data appended so far without modifying the state; more data can be appended afterward.
+    /// Returns the hash of the data appended so far. The state is not changed, so more data can be appended afterward.
     /// </summary>
-    /// <returns>A 64bit hash, identical to <see cref="Hash64(ReadOnlySpan{byte})"/> over the concatenated input.</returns>
+    /// <returns>The 64-bit hash, the same as <see cref="Hash64(ReadOnlySpan{byte})"/> of the concatenated data.</returns>
     public ulong FinalizeHash()
     {
         fixed (byte* buf = this.buffer)

@@ -13,8 +13,12 @@ using Arc.Collections;
 namespace Arc.Crypto;
 
 /// <summary>
-/// Base class that adapts a <see cref="System.Security.Cryptography.HashAlgorithm"/> to <see cref="IHash"/>.
+/// Base class that adapts a <see cref="System.Security.Cryptography.HashAlgorithm"/> to <see cref="IHash"/>. It is the base of <see cref="Sha1"/>, <see cref="Sha2_256"/>, <see cref="Sha2_384"/> and <see cref="Sha2_512"/>.
 /// </summary>
+/// <remarks>
+/// Instances own the wrapped algorithm, so dispose them. They are not thread-safe. <c>HashFinal</c> resets the state.<br/>
+/// A derived class must set <see cref="HashAlgorithm"/> in its constructor and should override <see cref="HashName"/>, <see cref="HashBits"/>, <see cref="IsCryptographic"/> and <see cref="HashData"/>.
+/// </remarks>
 public abstract class HashAlgorithmWrapper : IHash, IDisposable
 {
     /// <summary>
@@ -23,7 +27,7 @@ public abstract class HashAlgorithmWrapper : IHash, IDisposable
     private const int TransformBufferSize = 4096;
 
     /// <summary>
-    /// Gets or sets the wrapped hash algorithm. Derived classes must set it in their constructor.
+    /// Gets or sets the wrapped hash algorithm. A derived class must set it in its constructor.
     /// </summary>
     public HashAlgorithm HashAlgorithm { get; protected set; }
 
@@ -144,20 +148,22 @@ public abstract class HashAlgorithmWrapper : IHash, IDisposable
     #endregion
 
     /// <summary>
-    /// Computes the hash of <paramref name="source"/> in one shot for <see cref="GetHash(ReadOnlySpan{byte})"/>.<br/>
-    /// Override it with a stateless implementation; the default one uses <see cref="HashAlgorithm"/>, which also
-    /// consumes and resets any incremental calculation in progress.
+    /// Computes the hash of <paramref name="source"/> in one call; <see cref="GetHash(ReadOnlySpan{byte})"/> uses it.<br/>
+    /// Override it with a stateless implementation. The default one uses <see cref="HashAlgorithm"/>, which also ends any incremental calculation in progress.
     /// </summary>
     /// <param name="source">The data to hash.</param>
-    /// <param name="destination">The buffer that receives the hash; it is exactly <see cref="HashAlgorithm.HashSize"/> / 8 bytes long.</param>
+    /// <param name="destination">The buffer that receives the hash; its size is exactly <see cref="HashAlgorithm.HashSize"/> / 8 bytes.</param>
     /// <returns>The number of bytes written to <paramref name="destination"/>.</returns>
     protected virtual int HashData(ReadOnlySpan<byte> source, Span<byte> destination)
         => this.HashAlgorithm.TryComputeHash(source, destination, out var written) ? written : 0;
 }
 
 /// <summary>
-/// SHA1 Hash Class.
+/// SHA-1 (20-byte digest) as an <see cref="IHash"/>. For legacy formats only: collisions are practical, so do not use it for signatures or other security purposes.
 /// </summary>
+/// <remarks>
+/// Dispose the instance after use. It is not thread-safe.
+/// </remarks>
 public class Sha1 : HashAlgorithmWrapper
 {
     private static readonly ObjectPool<HashAlgorithm> Pool = new(static () => System.Security.Cryptography.SHA1.Create());
@@ -188,8 +194,11 @@ public class Sha1 : HashAlgorithmWrapper
 }
 
 /// <summary>
-/// SHA2-256 Hash Class.
+/// SHA-256 (32-byte digest) as an <see cref="IHash"/>. For one-shot hashing, <see cref="Sha2Helper.Get256Span"/> avoids allocation.
 /// </summary>
+/// <remarks>
+/// Dispose the instance after use. It is not thread-safe.
+/// </remarks>
 public class Sha2_256 : HashAlgorithmWrapper
 {
     /// <inheritdoc/>
@@ -218,8 +227,11 @@ public class Sha2_256 : HashAlgorithmWrapper
 }
 
 /// <summary>
-/// SHA2-384 Hash Class.
+/// SHA-384 (48-byte digest) as an <see cref="IHash"/>. For one-shot hashing, <see cref="Sha2Helper.Get384Span"/> avoids allocation.
 /// </summary>
+/// <remarks>
+/// Dispose the instance after use. It is not thread-safe.
+/// </remarks>
 public class Sha2_384 : HashAlgorithmWrapper
 {
     /// <inheritdoc/>
@@ -248,8 +260,11 @@ public class Sha2_384 : HashAlgorithmWrapper
 }
 
 /// <summary>
-/// SHA2-512 Hash Class.
+/// SHA-512 (64-byte digest) as an <see cref="IHash"/>. For one-shot hashing, <see cref="Sha2Helper.Get512Span"/> avoids allocation.
 /// </summary>
+/// <remarks>
+/// Dispose the instance after use. It is not thread-safe.
+/// </remarks>
 public class Sha2_512 : HashAlgorithmWrapper
 {
     /// <inheritdoc/>

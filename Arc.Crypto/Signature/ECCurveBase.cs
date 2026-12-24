@@ -7,26 +7,38 @@ using System.Numerics;
 namespace Arc.Crypto.EC;
 
 /// <summary>
-/// Base class for short Weierstrass elliptic curves of the form <c>y² = x³ + ax + b</c> over a prime field.<br/>
-/// It provides point compression and seed (private key) validation; the field arithmetic is supplied by derived classes.
+/// Base class of <see cref="Secp256k1Curve"/> and <see cref="Secp256r1Curve"/>: elliptic curves of the form <c>y² = x³ + ax + b</c> over a prime field.<br/>
+/// It provides point compression, seed (private key) validation and field arithmetic. It does not provide ECDSA, ECDH or key generation; use the classes in <c>System.Security.Cryptography</c> for them.
 /// </summary>
 /// <remarks>
-/// A field element is a span of <see cref="UIntLength"/> 32-bit words, least significant word first, holding a canonical value
-/// below the field prime. The <c>Element*</c> methods require canonical operands (the result is unspecified otherwise),
-/// write fully reduced results, and accept an output span that is the same span as an operand.
-/// Byte encodings (coordinates, seeds and curve parameters) are big-endian.
+/// Bytes (coordinates, seeds and curve parameters) are big-endian.<br/>
+/// A field element is a span of <see cref="UIntLength"/> 32-bit words, least significant word first, that holds a value below the field prime.
+/// The <c>Element*</c> methods do not check this; the result for other values is unspecified, so check untrusted input first.
+/// They write fully reduced results, and the output may be the same span as an operand.<br/>
+/// Instances are thread-safe. The arrays returned by the properties are shared; do not modify them.
 /// </remarks>
+/// <example>
+/// <code>
+/// var curve = Secp256k1Curve.Instance;
+///
+/// // Store a point as x (32 bytes, big-endian) and one bit instead of x and y.
+/// uint yBit = curve.CompressY(y);
+/// byte[]? y2 = curve.DecompressY(x, yBit); // null if x is not on the curve.
+///
+/// bool usable = curve.IsValidSeed(privateKey);
+/// </code>
+/// </example>
 public abstract class ECCurveBase
 {
     /// <summary>
-    /// Initializes a new instance of the <see cref="ECCurveBase"/> class.
+    /// Initializes a new instance of the <see cref="ECCurveBase"/> class. It is needed only to define another curve.
     /// </summary>
-    /// <param name="uintLength">The number of 32-bit words in a field element; must be positive and small enough for <see cref="BitLength"/> to fit in an <see cref="int"/>.</param>
+    /// <param name="uintLength">The number of 32-bit words in a field element, from 1 to <see cref="int.MaxValue"/> / 32.</param>
     /// <param name="hexQ">The field prime, as a big-endian hexadecimal string of exactly <paramref name="uintLength"/> * 8 digits.</param>
     /// <param name="hexA">The curve coefficient <c>a</c>, in the same format as <paramref name="hexQ"/>.</param>
     /// <param name="hexB">The curve coefficient <c>b</c>, in the same format as <paramref name="hexQ"/>.</param>
     /// <param name="hexOrder">The order of the base point, in the same format as <paramref name="hexQ"/>.</param>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="uintLength"/> is zero, negative, or greater than <see cref="int.MaxValue"/> / 32.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="uintLength"/> is out of range.</exception>
     /// <exception cref="ArgumentNullException">A hexadecimal string is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">A hexadecimal string does not have exactly <paramref name="uintLength"/> * 8 digits.</exception>
     /// <exception cref="FormatException">A hexadecimal string contains a non-hexadecimal character.</exception>
@@ -78,22 +90,22 @@ public abstract class ECCurveBase
     }
 
     /// <summary>
-    /// Gets the standard name of the curve, e.g. "secp256k1".
+    /// Gets the standard name of the curve, such as "secp256k1".
     /// </summary>
     public abstract string CurveName { get; }
 
     /// <summary>
-    /// Gets the number of 32-bit words in a field element.
+    /// Gets the number of 32-bit words in a field element (8 for 256-bit curves).
     /// </summary>
     public int UIntLength { get; }
 
     /// <summary>
-    /// Gets the number of bytes in a field element.
+    /// Gets the number of bytes in a coordinate or seed (32 for 256-bit curves).
     /// </summary>
     public int ByteLength => this.UIntLength * sizeof(uint);
 
     /// <summary>
-    /// Gets the number of bits in a field element.
+    /// Gets the number of bits in a field element (256 for 256-bit curves).
     /// </summary>
     public int BitLength => this.UIntLength * sizeof(uint) * 8;
 
@@ -200,12 +212,14 @@ public abstract class ECCurveBase
     public abstract void ElementNegate(ReadOnlySpan<uint> x, Span<uint> z);
 
     /// <summary>
-    /// Determines whether a seed is usable as a private key.<br/>
-    /// The seed must be <see cref="ByteLength"/> bytes long, non-zero, below the order of the base point,
-    /// and have a non-adjacent form (NAF) weight of at least <see cref="BitLength"/> / 4, which rules out trivially weak values.
+    /// Determines whether a seed is usable as a private key: it must be <see cref="ByteLength"/> bytes long, non-zero, below the order of the base point, and not trivially weak.
     /// </summary>
-    /// <param name="seed">The big-endian seed to validate.</param>
-    /// <returns><see langword="true"/> if the seed is valid; otherwise, <see langword="false"/>.</returns>
+    /// <remarks>
+    /// Trivially weak means a non-adjacent form (NAF) weight below <see cref="BitLength"/> / 4. This heuristic also rejects some values that are mathematically valid private keys,
+    /// such as very small numbers, and it does not measure entropy. Always create seeds with a secure generator, such as <see cref="CryptoRandom"/>.
+    /// </remarks>
+    /// <param name="seed">The big-endian seed to check. Any length is accepted.</param>
+    /// <returns><see langword="true"/> if the seed is usable; otherwise, <see langword="false"/>.</returns>
     public bool IsValidSeed(ReadOnlySpan<byte> seed)
     {
         if (seed.Length != this.ByteLength)
@@ -237,10 +251,10 @@ public abstract class ECCurveBase
     }
 
     /// <summary>
-    /// Compresses the y coordinate of a point to a single bit.
+    /// Reduces the y coordinate of a point to its parity bit. Together with x, it is enough to recover y with <see cref="DecompressY"/>.
     /// </summary>
     /// <param name="y">The big-endian y coordinate.</param>
-    /// <returns>The least significant bit of <paramref name="y"/>, or 0 if <paramref name="y"/> is empty.</returns>
+    /// <returns>0 or 1: the least significant bit of <paramref name="y"/>, or 0 if <paramref name="y"/> is empty.</returns>
     public uint CompressY(ReadOnlySpan<byte> y)
     {
         if (y.Length == 0)
@@ -252,12 +266,12 @@ public abstract class ECCurveBase
     }
 
     /// <summary>
-    /// Recovers the y coordinate of a point from its x coordinate and the parity bit of y.
+    /// Recovers the y coordinate of a point from its x coordinate and the parity bit of y. It also checks that x belongs to a point on the curve.
     /// </summary>
-    /// <param name="x">The big-endian x coordinate.</param>
-    /// <param name="yBit">The parity of y, as returned by <see cref="CompressY(ReadOnlySpan{byte})"/>. Only the least significant bit is used.</param>
-    /// <returns>A new <see cref="ByteLength"/>-byte array holding the big-endian y coordinate, or <see langword="null"/> if <paramref name="x"/>
-    /// is not <see cref="ByteLength"/> bytes long, is not below the field prime, or is not the x coordinate of a point on the curve.</returns>
+    /// <param name="x">The big-endian x coordinate (<see cref="ByteLength"/> bytes).</param>
+    /// <param name="yBit">The parity bit from <see cref="CompressY(ReadOnlySpan{byte})"/>. Only the least significant bit is used, so the SEC 1 prefixes 0x02 and 0x03 also work.</param>
+    /// <returns>A new array that contains the big-endian y coordinate (<see cref="ByteLength"/> bytes), or <see langword="null"/> if <paramref name="x"/>
+    /// has the wrong size, is not below the field prime, or does not belong to a point on the curve.</returns>
     public byte[]? DecompressY(ReadOnlySpan<byte> x, uint yBit)
     {
         if (x.Length != this.ByteLength || x.SequenceCompareTo(this.ByteQ) >= 0)

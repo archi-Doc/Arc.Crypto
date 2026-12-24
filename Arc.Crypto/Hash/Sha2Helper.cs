@@ -12,25 +12,38 @@ using Arc.Collections;
 namespace Arc.Crypto;
 
 /// <summary>
-/// Thread-safe SHA-2 helpers. Array overloads allocate their result; span and tuple overloads reuse pooled state.
+/// One-shot SHA-256, SHA-384 and SHA-512, plus pools of reusable <see cref="IncrementalHash"/> instances.
 /// </summary>
+/// <remarks>
+/// All methods are thread-safe. The <c>Span</c> and <c>UInt64</c> methods reuse pooled instances and allocate only when the pool is empty; the <c>ByteArray</c> methods also allocate the result.<br/>
+/// For data supplied in parts, use <see cref="Sha2_256"/>, <see cref="Sha2_384"/> or <see cref="Sha2_512"/>, or rent an instance from a pool.
+/// </remarks>
 public static class Sha2Helper
 {
     /// <summary>
-    /// A pool of reusable incremental SHA-256 instances.
+    /// A pool of reusable <see cref="IncrementalHash"/> instances for SHA-256.
     /// </summary>
     /// <remarks>
-    /// The pool does not reset instances. Return an instance only after <see cref="IncrementalHash.GetHashAndReset()"/> (or <c>TryGetHashAndReset</c>) has completed, so no appended data remains for the next renter.<br/>
-    /// If a calculation is abandoned, for example after an exception, dispose the instance instead of returning it. Do not dispose an instance you return.
+    /// The pool does not reset instances. Return an instance only after <see cref="IncrementalHash.GetHashAndReset()"/> (or <c>TryGetHashAndReset</c>) has completed, so that no data remains for the next user.<br/>
+    /// If a calculation is abandoned, for example because of an exception, dispose the instance instead of returning it. Never dispose an instance that you return.
     /// </remarks>
+    /// <example>
+    /// <code>
+    /// IncrementalHash hash = Sha2Helper.IncrementalSha256Pool.Rent();
+    /// hash.AppendData(part1);
+    /// hash.AppendData(part2);
+    /// byte[] digest = hash.GetHashAndReset();
+    /// Sha2Helper.IncrementalSha256Pool.Return(hash);
+    /// </code>
+    /// </example>
     public static readonly ObjectPool<IncrementalHash> IncrementalSha256Pool = new(static () => IncrementalHash.CreateHash(HashAlgorithmName.SHA256));
 
     /// <summary>
-    /// A pool of reusable incremental SHA-512 instances.
+    /// A pool of reusable <see cref="IncrementalHash"/> instances for SHA-512. The rules of <see cref="IncrementalSha256Pool"/> apply.
     /// </summary>
     /// <remarks>
-    /// The pool does not reset instances. Return an instance only after <see cref="IncrementalHash.GetHashAndReset()"/> (or <c>TryGetHashAndReset</c>) has completed, so no appended data remains for the next renter.<br/>
-    /// If a calculation is abandoned, for example after an exception, dispose the instance instead of returning it. Do not dispose an instance you return.
+    /// The pool does not reset instances. Return an instance only after <see cref="IncrementalHash.GetHashAndReset()"/> (or <c>TryGetHashAndReset</c>) has completed, so that no data remains for the next user.<br/>
+    /// If a calculation is abandoned, for example because of an exception, dispose the instance instead of returning it. Never dispose an instance that you return.
     /// </remarks>
     public static readonly ObjectPool<IncrementalHash> IncrementalSha512Pool = new(static () => IncrementalHash.CreateHash(HashAlgorithmName.SHA512));
 
@@ -41,10 +54,10 @@ public static class Sha2Helper
     private static readonly ObjectPool<HashAlgorithm> Sha512 = new(static () => System.Security.Cryptography.SHA512.Create());
 
     /// <summary>
-    /// Computes the SHA2-256 hash and returns a new 32-byte array.
+    /// Computes the SHA-256 hash.
     /// </summary>
-    /// <param name="input">The input to compute the hash for.</param>
-    /// <returns>The computed hash (32 bytes).</returns>
+    /// <param name="input">The data to hash.</param>
+    /// <returns>A new 32-byte array that contains the digest.</returns>
     public static byte[] Get256ByteArray(ReadOnlySpan<byte> input)
     {
         var output = new byte[32];
@@ -54,21 +67,21 @@ public static class Sha2Helper
     }
 
     /// <summary>
-    /// Computes the SHA2-256 hash and writes 32 bytes to the output.
+    /// Computes the SHA-256 hash and writes the 32-byte digest to <paramref name="output"/>.
     /// </summary>
-    /// <param name="input">The input to compute the hash for.</param>
-    /// <param name="output">A buffer of at least 32 bytes; any trailing bytes are unchanged.</param>
-    /// <exception cref="ArgumentException">The output buffer is too small.</exception>
+    /// <param name="input">The data to hash.</param>
+    /// <param name="output">A buffer of at least 32 bytes. Trailing bytes are unchanged.</param>
+    /// <exception cref="ArgumentException"><paramref name="output"/> is too small.</exception>
     public static void Get256Span(ReadOnlySpan<byte> input, Span<byte> output)
     {
         ComputeHash(Sha256, input, output, 32);
     }
 
     /// <summary>
-    /// Computes the SHA2-256 hash as 4 unsigned 64-bit words in native byte order.
+    /// Computes the SHA-256 hash as four 64-bit words.
     /// </summary>
-    /// <param name="input">The input to compute the hash for.</param>
-    /// <returns>The hash bytes interpreted as unsigned 64-bit words in native byte order.</returns>
+    /// <param name="input">The data to hash.</param>
+    /// <returns>The digest bytes read as 64-bit words in native byte order. Store the digest bytes instead if the value must be portable.</returns>
     public static (ulong Hash0, ulong Hash1, ulong Hash2, ulong Hash3) Get256UInt64(ReadOnlySpan<byte> input)
     {
         Span<ulong> state = stackalloc ulong[4];
@@ -81,10 +94,10 @@ public static class Sha2Helper
     }
 
     /// <summary>
-    /// Computes the SHA2-384 hash and returns a new 48-byte array.
+    /// Computes the SHA-384 hash.
     /// </summary>
-    /// <param name="input">The input to compute the hash for.</param>
-    /// <returns>The computed hash (48 bytes).</returns>
+    /// <param name="input">The data to hash.</param>
+    /// <returns>A new 48-byte array that contains the digest.</returns>
     public static byte[] Get384ByteArray(ReadOnlySpan<byte> input)
     {
         var output = new byte[48];
@@ -94,21 +107,21 @@ public static class Sha2Helper
     }
 
     /// <summary>
-    /// Computes the SHA2-384 hash and writes 48 bytes to the output.
+    /// Computes the SHA-384 hash and writes the 48-byte digest to <paramref name="output"/>.
     /// </summary>
-    /// <param name="input">The input to compute the hash for.</param>
-    /// <param name="output">A buffer of at least 48 bytes; any trailing bytes are unchanged.</param>
-    /// <exception cref="ArgumentException">The output buffer is too small.</exception>
+    /// <param name="input">The data to hash.</param>
+    /// <param name="output">A buffer of at least 48 bytes. Trailing bytes are unchanged.</param>
+    /// <exception cref="ArgumentException"><paramref name="output"/> is too small.</exception>
     public static void Get384Span(ReadOnlySpan<byte> input, Span<byte> output)
     {
         ComputeHash(Sha384, input, output, 48);
     }
 
     /// <summary>
-    /// Computes the SHA2-384 hash as 6 unsigned 64-bit words in native byte order.
+    /// Computes the SHA-384 hash as six 64-bit words.
     /// </summary>
-    /// <param name="input">The input to compute the hash for.</param>
-    /// <returns>The hash bytes interpreted as unsigned 64-bit words in native byte order.</returns>
+    /// <param name="input">The data to hash.</param>
+    /// <returns>The digest bytes read as 64-bit words in native byte order. Store the digest bytes instead if the value must be portable.</returns>
     public static (ulong Hash0, ulong Hash1, ulong Hash2, ulong Hash3, ulong Hash4, ulong Hash5) Get384UInt64(ReadOnlySpan<byte> input)
     {
         Span<ulong> state = stackalloc ulong[6];
@@ -119,10 +132,10 @@ public static class Sha2Helper
     }
 
     /// <summary>
-    /// Computes the SHA2-512 hash and returns a new 64-byte array.
+    /// Computes the SHA-512 hash.
     /// </summary>
-    /// <param name="input">The input to compute the hash for.</param>
-    /// <returns>The computed hash (64 bytes).</returns>
+    /// <param name="input">The data to hash.</param>
+    /// <returns>A new 64-byte array that contains the digest.</returns>
     public static byte[] Get512ByteArray(ReadOnlySpan<byte> input)
     {
         var output = new byte[64];
@@ -132,21 +145,21 @@ public static class Sha2Helper
     }
 
     /// <summary>
-    /// Computes the SHA2-512 hash and writes 64 bytes to the output.
+    /// Computes the SHA-512 hash and writes the 64-byte digest to <paramref name="output"/>.
     /// </summary>
-    /// <param name="input">The input to compute the hash for.</param>
-    /// <param name="output">A buffer of at least 64 bytes; any trailing bytes are unchanged.</param>
-    /// <exception cref="ArgumentException">The output buffer is too small.</exception>
+    /// <param name="input">The data to hash.</param>
+    /// <param name="output">A buffer of at least 64 bytes. Trailing bytes are unchanged.</param>
+    /// <exception cref="ArgumentException"><paramref name="output"/> is too small.</exception>
     public static void Get512Span(ReadOnlySpan<byte> input, Span<byte> output)
     {
         ComputeHash(Sha512, input, output, 64);
     }
 
     /// <summary>
-    /// Computes the SHA2-512 hash as 8 unsigned 64-bit words in native byte order.
+    /// Computes the SHA-512 hash as eight 64-bit words.
     /// </summary>
-    /// <param name="input">The input to compute the hash for.</param>
-    /// <returns>The hash bytes interpreted as unsigned 64-bit words in native byte order.</returns>
+    /// <param name="input">The data to hash.</param>
+    /// <returns>The digest bytes read as 64-bit words in native byte order. Store the digest bytes instead if the value must be portable.</returns>
     public static (ulong Hash0, ulong Hash1, ulong Hash2, ulong Hash3, ulong Hash4, ulong Hash5, ulong Hash6, ulong Hash7) Get512UInt64(ReadOnlySpan<byte> input)
     {
         Span<ulong> state = stackalloc ulong[8];
@@ -157,11 +170,11 @@ public static class Sha2Helper
     }
 
     /// <summary>
-    /// Computes the SHA2-512 hash and writes 64 bytes to the output.
+    /// Computes the SHA-512 hash with Libsodium. The result is the same as that of <see cref="Get512Span"/>, which is the normal choice.
     /// </summary>
-    /// <param name="input">The input to compute the hash for.</param>
-    /// <param name="output">A buffer of at least 64 bytes; any trailing bytes are unchanged.</param>
-    /// <exception cref="ArgumentException">The output buffer is too small.</exception>
+    /// <param name="input">The data to hash.</param>
+    /// <param name="output">A buffer of at least 64 bytes. Trailing bytes are unchanged.</param>
+    /// <exception cref="ArgumentException"><paramref name="output"/> is too small.</exception>
     public static void Get512SpanLibsodium(ReadOnlySpan<byte> input, Span<byte> output)
     {
         if (output.Length < 64)

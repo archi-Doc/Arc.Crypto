@@ -6,29 +6,39 @@ using System.Runtime.CompilerServices;
 namespace Arc.Crypto;
 
 /// <summary>
-/// Provides unpadded Base32 encoding whose output keeps the byte order of the source under ordinal comparison.<br/>
-/// The alphabet <c>0123456789ABCEFGHJKMNPQRSTUVWXYZ</c> omits the ambiguous letters <c>D</c>, <c>I</c>, <c>L</c> and <c>O</c>.
+/// Sortable Base32: encoded strings sort in the same order as the source bytes under ordinal comparison. Use <see cref="Default"/> to encode and decode.
 /// </summary>
 /// <remarks>
-/// Decoding accepts lower-case letters, maps <c>I</c>, <c>i</c> and <c>l</c> to <c>1</c> and <c>O</c> and <c>o</c> to <c>0</c>, and rejects <c>D</c>, <c>d</c> and <c>L</c>.<br/>
-/// Decoding is lenient: trailing bits that do not complete a byte are ignored, whether they are the unused low bits of a character
-/// or a whole trailing character (lengths of 1, 3 or 6 modulo 8), which must still be valid.
-/// Strings the encoder never produces can therefore decode successfully; for example, <c>04</c> to <c>07</c> all decode to <c>0x01</c>, and <c>0</c> decodes to no bytes.
+/// Alphabet: <c>0123456789ABCEFGHJKMNPQRSTUVWXYZ</c>, without padding. It is not compatible with RFC 4648 Base32 or Crockford's Base32.<br/>
+/// Decoding accepts lower-case letters, reads <c>I</c>, <c>i</c> and <c>l</c> as <c>1</c>, reads <c>O</c> and <c>o</c> as <c>0</c>, and rejects <c>D</c>, <c>d</c> and <c>L</c>.<br/>
+/// Decoding ignores trailing bits that do not complete a byte, including a whole trailing character when the length is 1, 3 or 6 modulo 8 (it must still be a valid character).
+/// Different strings can therefore decode to the same bytes: <c>04</c> to <c>07</c> all give <c>0x01</c>, and <c>0</c> gives no bytes.<br/>
+/// All members are thread-safe.
 /// </remarks>
+/// <example>
+/// <code>
+/// string text = Base32Sort.Default.FromBytesToString(data);
+/// byte[] bytes = Base32Sort.Default.FromStringToByteArray(text); // Empty if text is invalid.
+///
+/// // To detect invalid input, decode into a buffer.
+/// var buffer = new byte[Base32Sort.GetDecodedLength(text.Length)];
+/// bool valid = Base32Sort.Default.FromStringToSpan(text, buffer, out int written);
+/// </code>
+/// </example>
 public static class Base32Sort
 {
     /// <summary>
-    /// The recommended converter, currently the same instance as <see cref="Table"/>.
+    /// The converter to use. Currently the same instance as <see cref="Table"/>.
     /// </summary>
     public static readonly IBase32Converter Default;
 
     /// <summary>
-    /// A straightforward converter kept as the behavioral reference for <see cref="Table"/>.
+    /// A simple, slower converter with the same results as <see cref="Table"/>. It exists to test <see cref="Table"/>.
     /// </summary>
     public static readonly IBase32Converter Reference;
 
     /// <summary>
-    /// An unrolled, pointer-based converter that handles five bytes (eight characters) per step, or ten bytes (sixteen characters) with SSSE3 or AdvSimd.
+    /// The fast, table-based converter, which uses SSSE3 or AdvSimd when available.
     /// </summary>
     public static readonly IBase32Converter Table;
 
@@ -81,11 +91,11 @@ public static class Base32Sort
     }
 
     /// <summary>
-    /// Gets the number of Base32 characters produced by encoding <paramref name="sourceLength"/> bytes (no padding).
+    /// Returns the exact number of characters produced by encoding <paramref name="sourceLength"/> bytes.
     /// </summary>
-    /// <param name="sourceLength">The number of source bytes.</param>
+    /// <param name="sourceLength">The number of bytes to encode.</param>
     /// <returns>The encoded length in characters.</returns>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="sourceLength"/> is negative, or the encoded length exceeds <see cref="int.MaxValue"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="sourceLength"/> is negative, or the result exceeds <see cref="int.MaxValue"/>.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int GetEncodedLength(int sourceLength)
     {
@@ -100,9 +110,9 @@ public static class Base32Sort
     }
 
     /// <summary>
-    /// Gets the number of bytes produced by decoding <paramref name="encodedLength"/> Base32 characters.
+    /// Returns the exact number of bytes produced by decoding <paramref name="encodedLength"/> characters.
     /// </summary>
-    /// <param name="encodedLength">The number of encoded characters.</param>
+    /// <param name="encodedLength">The number of Base32 characters.</param>
     /// <returns>The decoded length in bytes.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="encodedLength"/> is negative.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -113,10 +123,10 @@ public static class Base32Sort
     }
 
     /// <summary>
-    /// Computes <paramref name="value"/> modulo 5, using a multiplication instead of a division on 64-bit processes.
+    /// Computes <c>(uint)value % 5</c>. An arithmetic helper of the converters; it is not needed for encoding or decoding.
     /// </summary>
-    /// <param name="value">The value to reduce. It is treated as an unsigned 32-bit integer, so a negative value is reduced as <c>(uint)value</c>.</param>
-    /// <returns>The remainder of <c>(uint)value</c> divided by 5, from 0 to 4.</returns>
+    /// <param name="value">The value, treated as an unsigned 32-bit integer.</param>
+    /// <returns>The remainder, from 0 to 4.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int FastMod5(int value)
     {
