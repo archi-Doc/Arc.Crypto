@@ -3,52 +3,73 @@
 namespace Arc.Crypto;
 
 /// <summary>
-/// Provides methods for encryption and decryption using the AEGIS-256 algorithm.
+/// AEGIS-256 authenticated encryption with associated data (AEAD). The default choice for encrypting data with a secret key.
 /// </summary>
 /// <remarks>
-/// Uses x86 AES-NI or ARMv8 AES instructions when available. When hardware AES is unavailable or disabled,
-/// the portable fallback uses lookup tables and is not constant-time, so it may leak the key through cache-timing side channels.
+/// Sizes: key 32 bytes, nonce 32 bytes, tag 16 bytes (default) or 32 bytes.<br/>
+/// Output layout: encrypted message, then tag. The nonce is not included; store or send it with the ciphertext.<br/>
+/// Use a new nonce for every message encrypted with the same key. A random nonce from <see cref="CryptoRandom.NextBytes"/> is safe at this size.<br/>
+/// The output buffer is the first parameter, unlike <see cref="CryptoSecretBox"/> and <see cref="CryptoBox"/>, where it is the last.<br/>
+/// To encrypt with a password instead of a random key, use <see cref="PasswordEncryption"/>.<br/>
+/// Uses x86 AES-NI or ARMv8 AES instructions. When hardware AES is unavailable or disabled, the portable fallback uses lookup tables
+/// and is not constant-time, so it may leak the key through cache-timing side channels; <see cref="CryptoSecretBox"/> does not depend on AES.<br/>
+/// All methods are thread-safe.
 /// </remarks>
+/// <example>
+/// <code>
+/// var key = new byte[Aegis256.KeySize];
+/// var nonce = new byte[Aegis256.NonceSize];
+/// CryptoRandom.NextBytes(key);
+/// CryptoRandom.NextBytes(nonce); // New nonce for every message.
+///
+/// var ciphertext = new byte[message.Length + Aegis256.MinTagSize];
+/// Aegis256.Encrypt(ciphertext, message, nonce, key);
+///
+/// var plaintext = new byte[ciphertext.Length - Aegis256.MinTagSize];
+/// if (!Aegis256.TryDecrypt(plaintext, ciphertext, nonce, key))
+/// {
+///     // Wrong key, nonce or associated data, or modified ciphertext.
+/// }
+/// </code>
+/// </example>
 public static class Aegis256
 {
     /// <summary>
-    /// The size of the key in bytes.
+    /// The key size in bytes (32).
     /// </summary>
     public const int KeySize = 32;
 
     /// <summary>
-    /// The size of the nonce in bytes.
+    /// The nonce size in bytes (32).
     /// </summary>
     public const int NonceSize = 32;
 
     /// <summary>
-    /// The size of the shorter (default) authentication tag in bytes.<br/>
-    /// A tag size of zero, which disables authentication, is also accepted.
+    /// The default authentication tag size in bytes (16).
     /// </summary>
     public const int MinTagSize = 16;
 
     /// <summary>
-    /// The maximum size of the authentication tag in bytes.
+    /// The larger authentication tag size in bytes (32). Pass it as <c>tagSize</c> to both <see cref="Encrypt"/> and <see cref="TryDecrypt"/>.
     /// </summary>
     public const int MaxTagSize = 32;
 
     /// <summary>
-    /// Encrypts the specified plaintext using the AEGIS-256 algorithm and appends the authentication tag.<br/>
-    /// In-place operation is supported when both spans start at the same address.
-    /// An overlapping <paramref name="ciphertext"/> must not start after <paramref name="plaintext"/>.
+    /// Encrypts <paramref name="plaintext"/> and appends the authentication tag.
     /// </summary>
-    /// <param name="ciphertext">The buffer to receive the ciphertext followed by the tag.<br/>
-    /// Its length must be the plaintext length plus <paramref name="tagSize"/>.</param>
-    /// <param name="plaintext">The plaintext to encrypt.</param>
+    /// <param name="ciphertext">The output buffer: encrypted message, then tag.<br/>
+    /// The size must be exactly the plaintext length + <paramref name="tagSize"/>.<br/>
+    /// It may start at the same address as <paramref name="plaintext"/> (in-place encryption) or before it, but an overlapping buffer must not start after it.</param>
+    /// <param name="plaintext">The message to encrypt. It may be empty.</param>
     /// <param name="nonce32">The nonce (exactly 32 bytes). Never reuse a nonce with the same key.</param>
-    /// <param name="key32">The key (exactly 32 bytes).</param>
-    /// <param name="associatedData">The associated data to authenticate but not encrypt.</param>
-    /// <param name="tagSize">The tag size: 16 or 32 bytes. Zero appends no tag and disables authentication and tamper detection.</param>
+    /// <param name="key32">The secret key (exactly 32 bytes).</param>
+    /// <param name="associatedData">Optional data that is authenticated but neither encrypted nor stored in the output. Pass the same data to <see cref="TryDecrypt"/>.</param>
+    /// <param name="tagSize"><see cref="MinTagSize"/> (16, default) or <see cref="MaxTagSize"/> (32).<br/>
+    /// 0 appends no tag, so modified data cannot be detected; do not use it for normal encryption.</param>
     /// <exception cref="ArgumentOutOfRangeException">
-    /// Thrown when <paramref name="tagSize"/> is not 0, <see cref="MinTagSize"/>, or <see cref="MaxTagSize"/>,
-    /// or when the lengths of <paramref name="ciphertext"/>, <paramref name="nonce32"/>, or <paramref name="key32"/> are invalid.
+    /// <paramref name="tagSize"/> is not 0, 16 or 32, or the size of <paramref name="ciphertext"/>, <paramref name="nonce32"/> or <paramref name="key32"/> is invalid.
     /// </exception>
-    /// <exception cref="ArgumentException">Thrown when <paramref name="ciphertext"/> overlaps <paramref name="plaintext"/> and starts after it.</exception>
+    /// <exception cref="ArgumentException"><paramref name="ciphertext"/> overlaps <paramref name="plaintext"/> and starts after it.</exception>
     public static void Encrypt(Span<byte> ciphertext, ReadOnlySpan<byte> plaintext, ReadOnlySpan<byte> nonce32, ReadOnlySpan<byte> key32, ReadOnlySpan<byte> associatedData = default, int tagSize = MinTagSize)
     {
         if (tagSize != MinTagSize && tagSize != MaxTagSize && tagSize != 0)
@@ -91,23 +112,23 @@ public static class Aegis256
     }
 
     /// <summary>
-    /// Decrypts the specified ciphertext using the AEGIS-256 algorithm and verifies its authentication tag.<br/>
-    /// In-place operation is supported when both spans start at the same address; the ciphertext is then overwritten even if verification fails.
-    /// An overlapping <paramref name="plaintext"/> must not start after <paramref name="ciphertext"/>.
+    /// Verifies the authentication tag and decrypts <paramref name="ciphertext"/>. Always check the return value before using the plaintext.
     /// </summary>
-    /// <param name="plaintext">The buffer to receive the plaintext.<br/>
-    /// Its length must be the ciphertext length minus <paramref name="tagSize"/>.</param>
-    /// <param name="ciphertext">The ciphertext followed by the tag.</param>
-    /// <param name="nonce32">The nonce (exactly 32 bytes) used for encryption.</param>
-    /// <param name="key32">The key (exactly 32 bytes) used for encryption.</param>
+    /// <param name="plaintext">The output buffer. The size must be exactly the ciphertext length - <paramref name="tagSize"/>. It is cleared if authentication fails.<br/>
+    /// It may start at the same address as <paramref name="ciphertext"/> (in-place decryption, which overwrites the ciphertext even on failure) or before it,
+    /// but an overlapping buffer must not start after it.</param>
+    /// <param name="ciphertext">The output of <see cref="Encrypt"/>: encrypted message, then tag.</param>
+    /// <param name="nonce32">The nonce used for encryption (exactly 32 bytes).</param>
+    /// <param name="key32">The key used for encryption (exactly 32 bytes).</param>
     /// <param name="associatedData">The associated data used for encryption.</param>
-    /// <param name="tagSize">The tag size used for encryption: 16 or 32 bytes. Zero skips verification.</param>
-    /// <returns>True on success; false on authentication failure, with the plaintext buffer cleared. With a zero tag size, returns true without verification.</returns>
+    /// <param name="tagSize">The tag size used for encryption: 16 (default) or 32. 0 skips verification.</param>
+    /// <returns><see langword="true"/> on success; <see langword="false"/> if the key, nonce, associated data, ciphertext or tag does not match.
+    /// With a <paramref name="tagSize"/> of 0, always <see langword="true"/>.</returns>
     /// <exception cref="ArgumentOutOfRangeException">
-    /// Thrown when <paramref name="tagSize"/> is not 0, <see cref="MinTagSize"/>, or <see cref="MaxTagSize"/>,
-    /// or when the lengths of <paramref name="ciphertext"/>, <paramref name="plaintext"/>, <paramref name="nonce32"/>, or <paramref name="key32"/> are invalid.
+    /// <paramref name="tagSize"/> is not 0, 16 or 32, <paramref name="ciphertext"/> is shorter than the tag,
+    /// or the size of <paramref name="plaintext"/>, <paramref name="nonce32"/> or <paramref name="key32"/> is invalid.
     /// </exception>
-    /// <exception cref="ArgumentException">Thrown when <paramref name="plaintext"/> overlaps <paramref name="ciphertext"/> and starts after it.</exception>
+    /// <exception cref="ArgumentException"><paramref name="plaintext"/> overlaps <paramref name="ciphertext"/> and starts after it.</exception>
     public static bool TryDecrypt(Span<byte> plaintext, ReadOnlySpan<byte> ciphertext, ReadOnlySpan<byte> nonce32, ReadOnlySpan<byte> key32, ReadOnlySpan<byte> associatedData = default, int tagSize = MinTagSize)
     {
         if (tagSize != MinTagSize && tagSize != MaxTagSize && tagSize != 0)

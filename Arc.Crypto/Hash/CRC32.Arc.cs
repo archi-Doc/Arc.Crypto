@@ -15,16 +15,17 @@ using ArmCrc32 = System.Runtime.Intrinsics.Arm.Crc32;
 namespace Arc.Crypto;
 
 /// <summary>
-/// CRC-32 (IEEE 802.3, reflected polynomial 0xEDB88320), compatible with zlib and System.IO.Hashing.Crc32. Not cryptographic.
+/// CRC-32 (IEEE 802.3, reflected polynomial 0xEDB88320), the same as in zlib, gzip, PNG and System.IO.Hashing.Crc32. It detects accidental errors only; it is not cryptographic.
 /// </summary>
 /// <remarks>
-/// <see cref="GetHash(ReadOnlySpan{byte})"/>, <see cref="GetHash(byte[], int, int)"/> and <see cref="HashFinal"/> return the value in native byte order (<see cref="BitConverter.GetBytes(uint)"/>), which is little-endian on common platforms.<br/>
-/// <see cref="HashFinal"/> resets the state, so the instance is ready for a new hash.
+/// For one-shot use, call <see cref="Hash32(ReadOnlySpan{byte})"/>, which is thread-safe and does not allocate. Instances (<see cref="IHash"/>) are not thread-safe.<br/>
+/// Methods that return a byte array use native byte order (<see cref="BitConverter.GetBytes(uint)"/>), which is little-endian on common platforms.<br/>
+/// <see cref="HashFinal"/> resets the state.
 /// </remarks>
 public class Crc32 : IHash
 {
     /// <summary>
-    /// Length of the hash in bytes.
+    /// The checksum size in bytes (4).
     /// </summary>
     public const int HashLength = 4;
 
@@ -63,18 +64,18 @@ public class Crc32 : IHash
         ((Pclmulqdq.IsSupported && Sse2.IsSupported) || (ArmAes.IsSupported && AdvSimd.IsSupported));
 
     /// <summary>
-    /// Calculates the CRC-32 of the input.
+    /// Computes the CRC-32.
     /// </summary>
-    /// <param name="input">The read-only span that contains input data.</param>
-    /// <returns>A 32bit hash.</returns>
+    /// <param name="input">The data to hash.</param>
+    /// <returns>The 32-bit CRC. It is 0 for empty input.</returns>
     public static uint Hash32(ReadOnlySpan<byte> input)
         => Update(Crc32Mask, input) ^ Crc32Mask;
 
     /// <summary>
-    /// Calculates the CRC-32 of the string's UTF-16 code units in native byte order, not of its UTF-8 bytes.
+    /// Computes the CRC-32 of the string's raw UTF-16 bytes (native byte order), not of its UTF-8 bytes. A <see langword="null"/> string is treated as empty.
     /// </summary>
     /// <param name="str">The string to hash.</param>
-    /// <returns>A 32bit hash.</returns>
+    /// <returns>The 32-bit CRC.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static uint Hash32(string str) => Hash32(MemoryMarshal.Cast<char, byte>(str));
 
@@ -99,7 +100,10 @@ public class Crc32 : IHash
     /// <inheritdoc/>
     public void HashUpdate(byte[] input, int inputOffset, int inputCount) => this.HashUpdate(input.AsSpan(inputOffset, inputCount));
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Returns the CRC-32 of the appended data in native byte order and resets the state.
+    /// </summary>
+    /// <returns>A new 4-byte array that contains the CRC.</returns>
     public byte[] HashFinal()
     {
         var result = BitConverter.GetBytes(this.crcValue ^ Crc32Mask);

@@ -48,21 +48,31 @@ namespace Arc.Crypto;
 #pragma warning disable SA1202 // Elements should be ordered by access
 
 /// <summary>
-/// High-performance Base64 codec using the standard alphabet
-/// (<c>A-Z a-z 0-9 + /</c>, RFC 4648 section 4). Encoding emits <c>'='</c> padding;
-/// decoding accepts padded or unpadded input and rejects whitespace and non-canonical input.
+/// Fast, strict Base64 with the standard alphabet (<c>A-Z a-z 0-9 + /</c>, RFC 4648 section 4). Encoding writes <c>=</c> padding.
 /// </summary>
+/// <remarks>
+/// Decoding accepts input with or without padding. It rejects whitespace, characters outside the alphabet, and non-zero unused bits in the last character,
+/// such as in <c>AB==</c>, which <see cref="Convert.FromBase64String(string)"/> accepts.<br/>
+/// For text in URLs and file names, use <see cref="FastBase64Url"/>. All methods are thread-safe.
+/// </remarks>
+/// <example>
+/// <code>
+/// string text = FastBase64.EncodeToString(data);
+/// byte[] bytes = FastBase64.Decode(text); // FormatException if text is invalid.
+///
+/// // Without exceptions or allocation of the result.
+/// var buffer = new byte[FastBase64.GetMaxDecodedLength(text.Length)];
+/// bool valid = FastBase64.TryDecode(text, buffer, out int written);
+/// </code>
+/// </example>
 public static unsafe class FastBase64
 {
     /// <summary>
-    /// Returns the exact number of characters produced by encoding
-    /// <paramref name="byteCount"/> bytes, including padding.
+    /// Returns the exact number of characters produced by encoding <paramref name="byteCount"/> bytes, including padding.
     /// </summary>
-    /// <param name="byteCount">Number of input bytes.</param>
-    /// <returns>Encoded length in characters (always a multiple of 4).</returns>
-    /// <exception cref="ArgumentOutOfRangeException">
-    /// <paramref name="byteCount"/> is negative, or the result exceeds <see cref="int.MaxValue"/>.
-    /// </exception>
+    /// <param name="byteCount">The number of bytes to encode.</param>
+    /// <returns>The encoded length in characters, always a multiple of 4.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="byteCount"/> is negative, or the result exceeds <see cref="int.MaxValue"/>.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int GetEncodedLength(int byteCount)
     {
@@ -81,12 +91,10 @@ public static unsafe class FastBase64
     }
 
     /// <summary>
-    /// Returns an upper bound for the number of bytes produced by decoding an
-    /// encoded sequence of <paramref name="encodedLength"/> characters.
-    /// Safe to use as a destination buffer size for padded or unpadded input.
+    /// Returns a buffer size that is always sufficient to decode <paramref name="encodedLength"/> characters, with or without padding. The decoded data may be shorter.
     /// </summary>
-    /// <param name="encodedLength">Length of the encoded input in characters.</param>
-    /// <returns>Maximum decoded length in bytes.</returns>
+    /// <param name="encodedLength">The number of encoded characters.</param>
+    /// <returns>The maximum decoded length in bytes.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="encodedLength"/> is negative.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int GetMaxDecodedLength(int encodedLength)
@@ -100,93 +108,86 @@ public static unsafe class FastBase64
     }
 
     /// <summary>
-    /// Returns the decoded length in bytes, computed from the input length and up to two trailing <c>'='</c>.
-    /// Characters are not validated, so the result is exact only for valid input.
+    /// Returns the exact decoded length of valid Base64 text. Only the length and the trailing padding are examined, so a result does not mean that the text is valid.
     /// </summary>
-    /// <param name="utf8">Encoded input as UTF-8/ASCII bytes (padded or unpadded).</param>
+    /// <param name="utf8">The Base64 text as UTF-8 bytes, with or without padding.</param>
     /// <returns>The decoded length in bytes.</returns>
-    /// <exception cref="FormatException">The input length or trailing padding is invalid.</exception>
+    /// <exception cref="FormatException">The length or the padding is invalid.</exception>
     public static int GetDecodedLength(ReadOnlySpan<byte> utf8) =>
         B64.GetDecodedLength(utf8);
 
     /// <summary>
-    /// Returns the decoded length in bytes, computed from the input length and up to two trailing <c>'='</c>.
-    /// Characters are not validated, so the result is exact only for valid input.
+    /// Returns the exact decoded length of valid Base64 text. Only the length and the trailing padding are examined, so a result does not mean that the text is valid.
     /// </summary>
-    /// <param name="chars">Encoded input as UTF-16 characters (padded or unpadded).</param>
+    /// <param name="chars">The Base64 text as UTF-16 characters, with or without padding.</param>
     /// <returns>The decoded length in bytes.</returns>
-    /// <exception cref="FormatException">The input length or trailing padding is invalid.</exception>
+    /// <exception cref="FormatException">The length or the padding is invalid.</exception>
     public static int GetDecodedLength(ReadOnlySpan<char> chars) =>
         B64.GetDecodedLength(chars);
 
     /// <summary>
-    /// Encodes <paramref name="bytes"/> into UTF-8/ASCII Base64 text.
+    /// Encodes bytes to Base64 text and writes it as UTF-8 bytes.
     /// </summary>
-    /// <param name="bytes">Input data.</param>
-    /// <param name="utf8Destination">Destination buffer; must hold at least
-    /// <see cref="GetEncodedLength(int)"/> bytes. Bytes after the encoded text are not modified.</param>
+    /// <param name="bytes">The bytes to encode.</param>
+    /// <param name="utf8Destination">A buffer of at least <see cref="GetEncodedLength(int)"/>(<c>bytes.Length</c>) bytes. The rest is unchanged.</param>
     /// <returns>The number of bytes written.</returns>
     /// <exception cref="ArgumentException"><paramref name="utf8Destination"/> is too small.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">The encoded length would exceed <see cref="int.MaxValue"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The encoded length exceeds <see cref="int.MaxValue"/>.</exception>
     public static int Encode(ReadOnlySpan<byte> bytes, Span<byte> utf8Destination) =>
         B64.EncodeToUtf8<B64.Std>(bytes, utf8Destination, GetEncodedLength(bytes.Length));
 
     /// <summary>
-    /// Encodes <paramref name="bytes"/> into UTF-16 Base64 text.
+    /// Encodes bytes to Base64 text and writes it as UTF-16 characters.
     /// </summary>
-    /// <param name="bytes">Input data.</param>
-    /// <param name="charsDestination">Destination buffer; must hold at least
-    /// <see cref="GetEncodedLength(int)"/> characters. Characters after the encoded text are not modified.</param>
+    /// <param name="bytes">The bytes to encode.</param>
+    /// <param name="charsDestination">A buffer of at least <see cref="GetEncodedLength(int)"/>(<c>bytes.Length</c>) characters. The rest is unchanged.</param>
     /// <returns>The number of characters written.</returns>
     /// <exception cref="ArgumentException"><paramref name="charsDestination"/> is too small.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">The encoded length would exceed <see cref="int.MaxValue"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The encoded length exceeds <see cref="int.MaxValue"/>.</exception>
     public static int Encode(ReadOnlySpan<byte> bytes, Span<char> charsDestination) =>
         B64.EncodeToChars<B64.Std>(bytes, charsDestination, GetEncodedLength(bytes.Length));
 
     /// <summary>
-    /// Encodes <paramref name="bytes"/> into a new Base64 <see cref="string"/>.
+    /// Encodes bytes to a Base64 string.
     /// </summary>
-    /// <param name="bytes">Input data.</param>
+    /// <param name="bytes">The bytes to encode.</param>
     /// <returns>The encoded string.</returns>
-    /// <exception cref="ArgumentOutOfRangeException">The encoded length would exceed <see cref="int.MaxValue"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The encoded length exceeds <see cref="int.MaxValue"/>.</exception>
     public static string EncodeToString(ReadOnlySpan<byte> bytes) =>
         B64.EncodeToString<B64.Std>(bytes, GetEncodedLength(bytes.Length));
 
     /// <summary>
-    /// Attempts to decode Base64 text given as UTF-8/ASCII bytes.
+    /// Decodes Base64 text given as UTF-8 bytes. It does not throw on invalid input.
     /// </summary>
-    /// <param name="utf8">Encoded input (padded or unpadded).</param>
-    /// <param name="bytesDestination">Destination buffer; must hold at least
-    /// <see cref="GetDecodedLength(ReadOnlySpan{byte})"/> bytes (<see cref="GetMaxDecodedLength(int)"/> is also sufficient).
-    /// Bytes past the decoded length are never modified.</param>
-    /// <param name="bytesWritten">Receives the number of decoded bytes, or 0 on failure.</param>
-    /// <returns><see langword="true"/> on success; <see langword="false"/> if the input is invalid
-    /// or the destination is too small. On invalid input the destination may be partially written.</returns>
+    /// <param name="utf8">The Base64 text, with or without padding.</param>
+    /// <param name="bytesDestination">The output buffer. <see cref="GetMaxDecodedLength(int)"/>(<c>utf8.Length</c>) bytes are always sufficient; valid text needs exactly
+    /// <see cref="GetDecodedLength(ReadOnlySpan{byte})"/> bytes. Bytes after the decoded data are unchanged.</param>
+    /// <param name="bytesWritten">The number of decoded bytes, or 0 on failure.</param>
+    /// <returns><see langword="true"/> on success; <see langword="false"/> if the text is invalid or <paramref name="bytesDestination"/> is too small.
+    /// On failure, <paramref name="bytesDestination"/> may be partially written.</returns>
     public static bool TryDecode(ReadOnlySpan<byte> utf8, Span<byte> bytesDestination, out int bytesWritten) =>
         B64.TryDecodeUtf8<B64.Std>(utf8, bytesDestination, out bytesWritten);
 
     /// <summary>
-    /// Attempts to decode Base64 text given as UTF-16 characters.
+    /// Decodes Base64 text given as a string or UTF-16 characters. It does not throw on invalid input.
     /// </summary>
-    /// <param name="chars">Encoded input (padded or unpadded).</param>
-    /// <param name="bytesDestination">Destination buffer; must hold at least
-    /// <see cref="GetDecodedLength(ReadOnlySpan{char})"/> bytes (<see cref="GetMaxDecodedLength(int)"/> is also sufficient).
-    /// Bytes past the decoded length are never modified.</param>
-    /// <param name="bytesWritten">Receives the number of decoded bytes, or 0 on failure.</param>
-    /// <returns><see langword="true"/> on success; <see langword="false"/> if the input is invalid
-    /// or the destination is too small. On invalid input the destination may be partially written.</returns>
+    /// <param name="chars">The Base64 text, with or without padding.</param>
+    /// <param name="bytesDestination">The output buffer. <see cref="GetMaxDecodedLength(int)"/>(<c>chars.Length</c>) bytes are always sufficient; valid text needs exactly
+    /// <see cref="GetDecodedLength(ReadOnlySpan{char})"/> bytes. Bytes after the decoded data are unchanged.</param>
+    /// <param name="bytesWritten">The number of decoded bytes, or 0 on failure.</param>
+    /// <returns><see langword="true"/> on success; <see langword="false"/> if the text is invalid or <paramref name="bytesDestination"/> is too small.
+    /// On failure, <paramref name="bytesDestination"/> may be partially written.</returns>
     public static bool TryDecode(ReadOnlySpan<char> chars, Span<byte> bytesDestination, out int bytesWritten) =>
         B64.TryDecodeChars<B64.Std>(chars, bytesDestination, out bytesWritten);
 
     /// <summary>
-    /// Decodes Base64 text given as UTF-8/ASCII bytes.
+    /// Decodes Base64 text given as UTF-8 bytes into a buffer. Use <see cref="TryDecode(ReadOnlySpan{byte}, Span{byte}, out int)"/> to avoid exceptions.
     /// </summary>
-    /// <param name="utf8">Encoded input (padded or unpadded).</param>
-    /// <param name="bytesDestination">Destination buffer; must hold at least
-    /// <see cref="GetDecodedLength(ReadOnlySpan{byte})"/> bytes.</param>
+    /// <param name="utf8">The Base64 text, with or without padding.</param>
+    /// <param name="bytesDestination">The output buffer. <see cref="GetMaxDecodedLength(int)"/>(<c>utf8.Length</c>) bytes are always sufficient.</param>
     /// <returns>The number of bytes written.</returns>
-    /// <exception cref="FormatException">The input is not valid Base64, or the destination is too small.
-    /// On invalid input the destination may be partially written.</exception>
+    /// <exception cref="FormatException">The text is invalid, or <paramref name="bytesDestination"/> is too small.
+    /// <paramref name="bytesDestination"/> may be partially written.</exception>
     public static int Decode(ReadOnlySpan<byte> utf8, Span<byte> bytesDestination)
     {
         if (!TryDecode(utf8, bytesDestination, out int written))
@@ -198,14 +199,13 @@ public static unsafe class FastBase64
     }
 
     /// <summary>
-    /// Decodes Base64 text given as UTF-16 characters.
+    /// Decodes Base64 text given as UTF-16 characters into a buffer. Use <see cref="TryDecode(ReadOnlySpan{char}, Span{byte}, out int)"/> to avoid exceptions.
     /// </summary>
-    /// <param name="chars">Encoded input (padded or unpadded).</param>
-    /// <param name="bytesDestination">Destination buffer; must hold at least
-    /// <see cref="GetDecodedLength(ReadOnlySpan{char})"/> bytes.</param>
+    /// <param name="chars">The Base64 text, with or without padding.</param>
+    /// <param name="bytesDestination">The output buffer. <see cref="GetMaxDecodedLength(int)"/>(<c>chars.Length</c>) bytes are always sufficient.</param>
     /// <returns>The number of bytes written.</returns>
-    /// <exception cref="FormatException">The input is not valid Base64, or the destination is too small.
-    /// On invalid input the destination may be partially written.</exception>
+    /// <exception cref="FormatException">The text is invalid, or <paramref name="bytesDestination"/> is too small.
+    /// <paramref name="bytesDestination"/> may be partially written.</exception>
     public static int Decode(ReadOnlySpan<char> chars, Span<byte> bytesDestination)
     {
         if (!TryDecode(chars, bytesDestination, out int written))
@@ -217,12 +217,12 @@ public static unsafe class FastBase64
     }
 
     /// <summary>
-    /// Decodes a Base64 <see cref="string"/> into a new byte array.
+    /// Decodes a Base64 string.
     /// </summary>
-    /// <param name="base64">Encoded input (padded or unpadded).</param>
-    /// <returns>The decoded bytes.</returns>
+    /// <param name="base64">The Base64 text, with or without padding.</param>
+    /// <returns>A new array that contains the decoded bytes.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="base64"/> is <see langword="null"/>.</exception>
-    /// <exception cref="FormatException">The input is not valid Base64.</exception>
+    /// <exception cref="FormatException">The text is invalid.</exception>
     public static byte[] Decode(string base64)
     {
         ArgumentNullException.ThrowIfNull(base64);
@@ -231,21 +231,31 @@ public static unsafe class FastBase64
 }
 
 /// <summary>
-/// High-performance Base64 codec using the URL- and filename-safe alphabet
-/// (<c>A-Z a-z 0-9 - _</c>, RFC 4648 section 5). Encoding emits no padding;
-/// decoding accepts padded or unpadded input and rejects whitespace and non-canonical input.
+/// Fast, strict Base64 with the URL- and filename-safe alphabet (<c>A-Z a-z 0-9 - _</c>, RFC 4648 section 5). Encoding writes no padding.
 /// </summary>
+/// <remarks>
+/// Decoding accepts input with or without <c>=</c> padding. It rejects whitespace, characters outside the alphabet (including <c>+</c> and <c>/</c>),
+/// and non-zero unused bits in the last character.<br/>
+/// For standard Base64, use <see cref="FastBase64"/>. All methods are thread-safe.
+/// </remarks>
+/// <example>
+/// <code>
+/// string text = FastBase64Url.EncodeToString(data);
+/// byte[] bytes = FastBase64Url.Decode(text); // FormatException if text is invalid.
+///
+/// // Without exceptions or allocation of the result.
+/// var buffer = new byte[FastBase64Url.GetMaxDecodedLength(text.Length)];
+/// bool valid = FastBase64Url.TryDecode(text, buffer, out int written);
+/// </code>
+/// </example>
 public static unsafe class FastBase64Url
 {
     /// <summary>
-    /// Returns the exact number of characters produced by encoding
-    /// <paramref name="byteCount"/> bytes (no padding is emitted).
+    /// Returns the exact number of characters produced by encoding <paramref name="byteCount"/> bytes, without padding.
     /// </summary>
-    /// <param name="byteCount">Number of input bytes.</param>
-    /// <returns>Encoded length in characters.</returns>
-    /// <exception cref="ArgumentOutOfRangeException">
-    /// <paramref name="byteCount"/> is negative, or the result exceeds <see cref="int.MaxValue"/>.
-    /// </exception>
+    /// <param name="byteCount">The number of bytes to encode.</param>
+    /// <returns>The encoded length in characters.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="byteCount"/> is negative, or the result exceeds <see cref="int.MaxValue"/>.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int GetEncodedLength(int byteCount)
     {
@@ -264,12 +274,10 @@ public static unsafe class FastBase64Url
     }
 
     /// <summary>
-    /// Returns an upper bound for the number of bytes produced by decoding an
-    /// encoded sequence of <paramref name="encodedLength"/> characters.
-    /// Safe to use as a destination buffer size for padded or unpadded input.
+    /// Returns a buffer size that is always sufficient to decode <paramref name="encodedLength"/> characters, with or without padding. The decoded data may be shorter.
     /// </summary>
-    /// <param name="encodedLength">Length of the encoded input in characters.</param>
-    /// <returns>Maximum decoded length in bytes.</returns>
+    /// <param name="encodedLength">The number of encoded characters.</param>
+    /// <returns>The maximum decoded length in bytes.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="encodedLength"/> is negative.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int GetMaxDecodedLength(int encodedLength)
@@ -283,93 +291,86 @@ public static unsafe class FastBase64Url
     }
 
     /// <summary>
-    /// Returns the decoded length in bytes, computed from the input length and up to two trailing <c>'='</c>.
-    /// Characters are not validated, so the result is exact only for valid input.
+    /// Returns the exact decoded length of valid Base64Url text. Only the length and the trailing padding are examined, so a result does not mean that the text is valid.
     /// </summary>
-    /// <param name="utf8">Encoded input as UTF-8/ASCII bytes (padded or unpadded).</param>
+    /// <param name="utf8">The Base64Url text as UTF-8 bytes, with or without padding.</param>
     /// <returns>The decoded length in bytes.</returns>
-    /// <exception cref="FormatException">The input length or trailing padding is invalid.</exception>
+    /// <exception cref="FormatException">The length or the padding is invalid.</exception>
     public static int GetDecodedLength(ReadOnlySpan<byte> utf8) =>
         B64.GetDecodedLength(utf8);
 
     /// <summary>
-    /// Returns the decoded length in bytes, computed from the input length and up to two trailing <c>'='</c>.
-    /// Characters are not validated, so the result is exact only for valid input.
+    /// Returns the exact decoded length of valid Base64Url text. Only the length and the trailing padding are examined, so a result does not mean that the text is valid.
     /// </summary>
-    /// <param name="chars">Encoded input as UTF-16 characters (padded or unpadded).</param>
+    /// <param name="chars">The Base64Url text as UTF-16 characters, with or without padding.</param>
     /// <returns>The decoded length in bytes.</returns>
-    /// <exception cref="FormatException">The input length or trailing padding is invalid.</exception>
+    /// <exception cref="FormatException">The length or the padding is invalid.</exception>
     public static int GetDecodedLength(ReadOnlySpan<char> chars) =>
          B64.GetDecodedLength(chars);
 
     /// <summary>
-    /// Encodes <paramref name="bytes"/> into UTF-8/ASCII Base64Url text (unpadded).
+    /// Encodes bytes to Base64Url text and writes it as UTF-8 bytes.
     /// </summary>
-    /// <param name="bytes">Input data.</param>
-    /// <param name="utf8Destination">Destination buffer; must hold at least
-    /// <see cref="GetEncodedLength(int)"/> bytes. Bytes after the encoded text are not modified.</param>
+    /// <param name="bytes">The bytes to encode.</param>
+    /// <param name="utf8Destination">A buffer of at least <see cref="GetEncodedLength(int)"/>(<c>bytes.Length</c>) bytes. The rest is unchanged.</param>
     /// <returns>The number of bytes written.</returns>
     /// <exception cref="ArgumentException"><paramref name="utf8Destination"/> is too small.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">The encoded length would exceed <see cref="int.MaxValue"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The encoded length exceeds <see cref="int.MaxValue"/>.</exception>
     public static int Encode(ReadOnlySpan<byte> bytes, Span<byte> utf8Destination) =>
         B64.EncodeToUtf8<B64.Url>(bytes, utf8Destination, GetEncodedLength(bytes.Length));
 
     /// <summary>
-    /// Encodes <paramref name="bytes"/> into UTF-16 Base64Url text (unpadded).
+    /// Encodes bytes to Base64Url text and writes it as UTF-16 characters.
     /// </summary>
-    /// <param name="bytes">Input data.</param>
-    /// <param name="charsDestination">Destination buffer; must hold at least
-    /// <see cref="GetEncodedLength(int)"/> characters. Characters after the encoded text are not modified.</param>
+    /// <param name="bytes">The bytes to encode.</param>
+    /// <param name="charsDestination">A buffer of at least <see cref="GetEncodedLength(int)"/>(<c>bytes.Length</c>) characters. The rest is unchanged.</param>
     /// <returns>The number of characters written.</returns>
     /// <exception cref="ArgumentException"><paramref name="charsDestination"/> is too small.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">The encoded length would exceed <see cref="int.MaxValue"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The encoded length exceeds <see cref="int.MaxValue"/>.</exception>
     public static int Encode(ReadOnlySpan<byte> bytes, Span<char> charsDestination) =>
         B64.EncodeToChars<B64.Url>(bytes, charsDestination, GetEncodedLength(bytes.Length));
 
     /// <summary>
-    /// Encodes <paramref name="bytes"/> into a new Base64Url <see cref="string"/> (unpadded).
+    /// Encodes bytes to a Base64Url string.
     /// </summary>
-    /// <param name="bytes">Input data.</param>
+    /// <param name="bytes">The bytes to encode.</param>
     /// <returns>The encoded string.</returns>
-    /// <exception cref="ArgumentOutOfRangeException">The encoded length would exceed <see cref="int.MaxValue"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The encoded length exceeds <see cref="int.MaxValue"/>.</exception>
     public static string EncodeToString(ReadOnlySpan<byte> bytes) =>
         B64.EncodeToString<B64.Url>(bytes, GetEncodedLength(bytes.Length));
 
     /// <summary>
-    /// Attempts to decode Base64Url text given as UTF-8/ASCII bytes.
+    /// Decodes Base64Url text given as UTF-8 bytes. It does not throw on invalid input.
     /// </summary>
-    /// <param name="utf8">Encoded input (padded or unpadded).</param>
-    /// <param name="bytesDestination">Destination buffer; must hold at least
-    /// <see cref="GetDecodedLength(ReadOnlySpan{byte})"/> bytes (<see cref="GetMaxDecodedLength(int)"/> is also sufficient).
-    /// Bytes past the decoded length are never modified.</param>
-    /// <param name="bytesWritten">Receives the number of decoded bytes, or 0 on failure.</param>
-    /// <returns><see langword="true"/> on success; <see langword="false"/> if the input is invalid
-    /// or the destination is too small. On invalid input the destination may be partially written.</returns>
+    /// <param name="utf8">The Base64Url text, with or without padding.</param>
+    /// <param name="bytesDestination">The output buffer. <see cref="GetMaxDecodedLength(int)"/>(<c>utf8.Length</c>) bytes are always sufficient; valid text needs exactly
+    /// <see cref="GetDecodedLength(ReadOnlySpan{byte})"/> bytes. Bytes after the decoded data are unchanged.</param>
+    /// <param name="bytesWritten">The number of decoded bytes, or 0 on failure.</param>
+    /// <returns><see langword="true"/> on success; <see langword="false"/> if the text is invalid or <paramref name="bytesDestination"/> is too small.
+    /// On failure, <paramref name="bytesDestination"/> may be partially written.</returns>
     public static bool TryDecode(ReadOnlySpan<byte> utf8, Span<byte> bytesDestination, out int bytesWritten) =>
         B64.TryDecodeUtf8<B64.Url>(utf8, bytesDestination, out bytesWritten);
 
     /// <summary>
-    /// Attempts to decode Base64Url text given as UTF-16 characters.
+    /// Decodes Base64Url text given as a string or UTF-16 characters. It does not throw on invalid input.
     /// </summary>
-    /// <param name="chars">Encoded input (padded or unpadded).</param>
-    /// <param name="bytesDestination">Destination buffer; must hold at least
-    /// <see cref="GetDecodedLength(ReadOnlySpan{char})"/> bytes (<see cref="GetMaxDecodedLength(int)"/> is also sufficient).
-    /// Bytes past the decoded length are never modified.</param>
-    /// <param name="bytesWritten">Receives the number of decoded bytes, or 0 on failure.</param>
-    /// <returns><see langword="true"/> on success; <see langword="false"/> if the input is invalid
-    /// or the destination is too small. On invalid input the destination may be partially written.</returns>
+    /// <param name="chars">The Base64Url text, with or without padding.</param>
+    /// <param name="bytesDestination">The output buffer. <see cref="GetMaxDecodedLength(int)"/>(<c>chars.Length</c>) bytes are always sufficient; valid text needs exactly
+    /// <see cref="GetDecodedLength(ReadOnlySpan{char})"/> bytes. Bytes after the decoded data are unchanged.</param>
+    /// <param name="bytesWritten">The number of decoded bytes, or 0 on failure.</param>
+    /// <returns><see langword="true"/> on success; <see langword="false"/> if the text is invalid or <paramref name="bytesDestination"/> is too small.
+    /// On failure, <paramref name="bytesDestination"/> may be partially written.</returns>
     public static bool TryDecode(ReadOnlySpan<char> chars, Span<byte> bytesDestination, out int bytesWritten) =>
         B64.TryDecodeChars<B64.Url>(chars, bytesDestination, out bytesWritten);
 
     /// <summary>
-    /// Decodes Base64Url text given as UTF-8/ASCII bytes.
+    /// Decodes Base64Url text given as UTF-8 bytes into a buffer. Use <see cref="TryDecode(ReadOnlySpan{byte}, Span{byte}, out int)"/> to avoid exceptions.
     /// </summary>
-    /// <param name="utf8">Encoded input (padded or unpadded).</param>
-    /// <param name="bytesDestination">Destination buffer; must hold at least
-    /// <see cref="GetDecodedLength(ReadOnlySpan{byte})"/> bytes.</param>
+    /// <param name="utf8">The Base64Url text, with or without padding.</param>
+    /// <param name="bytesDestination">The output buffer. <see cref="GetMaxDecodedLength(int)"/>(<c>utf8.Length</c>) bytes are always sufficient.</param>
     /// <returns>The number of bytes written.</returns>
-    /// <exception cref="FormatException">The input is not valid Base64Url, or the destination is too small.
-    /// On invalid input the destination may be partially written.</exception>
+    /// <exception cref="FormatException">The text is invalid, or <paramref name="bytesDestination"/> is too small.
+    /// <paramref name="bytesDestination"/> may be partially written.</exception>
     public static int Decode(ReadOnlySpan<byte> utf8, Span<byte> bytesDestination)
     {
         if (!TryDecode(utf8, bytesDestination, out int written))
@@ -381,14 +382,13 @@ public static unsafe class FastBase64Url
     }
 
     /// <summary>
-    /// Decodes Base64Url text given as UTF-16 characters.
+    /// Decodes Base64Url text given as UTF-16 characters into a buffer. Use <see cref="TryDecode(ReadOnlySpan{char}, Span{byte}, out int)"/> to avoid exceptions.
     /// </summary>
-    /// <param name="chars">Encoded input (padded or unpadded).</param>
-    /// <param name="bytesDestination">Destination buffer; must hold at least
-    /// <see cref="GetDecodedLength(ReadOnlySpan{char})"/> bytes.</param>
+    /// <param name="chars">The Base64Url text, with or without padding.</param>
+    /// <param name="bytesDestination">The output buffer. <see cref="GetMaxDecodedLength(int)"/>(<c>chars.Length</c>) bytes are always sufficient.</param>
     /// <returns>The number of bytes written.</returns>
-    /// <exception cref="FormatException">The input is not valid Base64Url, or the destination is too small.
-    /// On invalid input the destination may be partially written.</exception>
+    /// <exception cref="FormatException">The text is invalid, or <paramref name="bytesDestination"/> is too small.
+    /// <paramref name="bytesDestination"/> may be partially written.</exception>
     public static int Decode(ReadOnlySpan<char> chars, Span<byte> bytesDestination)
     {
         if (!TryDecode(chars, bytesDestination, out int written))
@@ -400,12 +400,12 @@ public static unsafe class FastBase64Url
     }
 
     /// <summary>
-    /// Decodes a Base64Url <see cref="string"/> into a new byte array.
+    /// Decodes a Base64Url string.
     /// </summary>
-    /// <param name="base64Url">Encoded input (padded or unpadded).</param>
-    /// <returns>The decoded bytes.</returns>
+    /// <param name="base64Url">The Base64Url text, with or without padding.</param>
+    /// <returns>A new array that contains the decoded bytes.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="base64Url"/> is <see langword="null"/>.</exception>
-    /// <exception cref="FormatException">The input is not valid Base64Url.</exception>
+    /// <exception cref="FormatException">The text is invalid.</exception>
     public static byte[] Decode(string base64Url)
     {
         ArgumentNullException.ThrowIfNull(base64Url);

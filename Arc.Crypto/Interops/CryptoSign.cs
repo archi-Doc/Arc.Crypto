@@ -5,37 +5,53 @@ using System.Security.Cryptography;
 namespace Arc.Crypto;
 
 /// <summary>
-/// Low-level wrapper for the Libsodium Ed25519 signature functions (crypto_sign).<br/>
-/// Seed 32 bytes, secret key 64 bytes (seed followed by public key), public key 32 bytes, signature 64 bytes.<br/>
-/// For multi-part (prehashed) signatures, use <see cref="Ed25519ph"/>; its signatures are not compatible with <see cref="Verify"/>.
+/// Ed25519 signatures (RFC 8032, Libsodium crypto_sign) for messages that are in memory as a whole.
 /// </summary>
+/// <remarks>
+/// Sizes: seed 32 bytes, secret key 64 bytes (seed, then public key), public key 32 bytes, signature 64 bytes.<br/>
+/// Signatures are detached: the message is not part of the signature. They are deterministic and need no nonce.<br/>
+/// For a message supplied in fragments, use <see cref="Ed25519ph"/>; its signatures are not compatible with <see cref="Verify"/>.<br/>
+/// These keys cannot be passed to <see cref="CryptoBox"/>; convert them with <see cref="CryptoDual"/>.<br/>
+/// All methods are thread-safe.
+/// </remarks>
+/// <example>
+/// <code>
+/// var secretKey = new byte[CryptoSign.SecretKeySize];
+/// var publicKey = new byte[CryptoSign.PublicKeySize];
+/// CryptoSign.CreateKeyPair(secretKey, publicKey);
+///
+/// var signature = new byte[CryptoSign.SignatureSize];
+/// CryptoSign.Sign(message, secretKey, signature);
+/// bool valid = CryptoSign.Verify(message, publicKey, signature);
+/// </code>
+/// </example>
 public static class CryptoSign
 {
     /// <summary>
-    /// The size of the seed in bytes.
+    /// The seed size in bytes (32).
     /// </summary>
     public const int SeedSize = 32;
 
     /// <summary>
-    /// The size of the secret key in bytes.
+    /// The secret key size in bytes (64): the seed, then the public key.
     /// </summary>
     public const int SecretKeySize = 64;
 
     /// <summary>
-    /// The size of the public key in bytes.
+    /// The public key size in bytes (32).
     /// </summary>
     public const int PublicKeySize = 32;
 
     /// <summary>
-    /// The size of the signature in bytes.
+    /// The signature size in bytes (64).
     /// </summary>
     public const int SignatureSize = 64;
 
     /// <summary>
-    /// Creates a random key pair (secret key 64 bytes, public key 32 bytes).
+    /// Creates a random Ed25519 key pair.
     /// </summary>
-    /// <param name="secretKey64">A span to hold the secret key. The size must be <see cref="SecretKeySize"/>(64 bytes).</param>
-    /// <param name="publicKey32">A span to hold the public key. The size must be <see cref="PublicKeySize"/>(32 bytes).</param>
+    /// <param name="secretKey64">The buffer that receives the secret key. The size must be <see cref="SecretKeySize"/> (64 bytes).</param>
+    /// <param name="publicKey32">The buffer that receives the public key. The size must be <see cref="PublicKeySize"/> (32 bytes).</param>
     /// <exception cref="ArgumentOutOfRangeException">The size of a span is invalid.</exception>
     public static void CreateKeyPair(Span<byte> secretKey64, Span<byte> publicKey32)
     {
@@ -53,12 +69,11 @@ public static class CryptoSign
     }
 
     /// <summary>
-    /// Creates a deterministic key pair (secret key 64 bytes, public key 32 bytes) from a 32-byte seed.<br/>
-    /// The seed may overlap the outputs.
+    /// Creates an Ed25519 key pair from a seed. The same seed always gives the same key pair.
     /// </summary>
-    /// <param name="seed32">The seed span. The size must be <see cref="SeedSize"/>(32 bytes).</param>
-    /// <param name="secretKey64">A span to hold the secret key. The size must be <see cref="SecretKeySize"/>(64 bytes).</param>
-    /// <param name="publicKey32">A span to hold the public key. The size must be <see cref="PublicKeySize"/>(32 bytes).</param>
+    /// <param name="seed32">The secret seed. The size must be <see cref="SeedSize"/> (32 bytes). It may overlap the outputs.</param>
+    /// <param name="secretKey64">The buffer that receives the secret key. The size must be <see cref="SecretKeySize"/> (64 bytes).</param>
+    /// <param name="publicKey32">The buffer that receives the public key. The size must be <see cref="PublicKeySize"/> (32 bytes).</param>
     /// <exception cref="ArgumentOutOfRangeException">The size of a span is invalid.</exception>
     public static void CreateKeyPair(ReadOnlySpan<byte> seed32, Span<byte> secretKey64, Span<byte> publicKey32)
     {
@@ -97,10 +112,10 @@ public static class CryptoSign
     }
 
     /// <summary>
-    /// Extracts the seed(32) from a secret key(64).
+    /// Copies the seed (the first 32 bytes) from a secret key.
     /// </summary>
-    /// <param name="secretKey64">The secret key. The size must be <see cref="SecretKeySize"/>(64 bytes).</param>
-    /// <param name="seed32">A buffer of at least <see cref="SeedSize"/> (32) bytes. Trailing bytes are unchanged.</param>
+    /// <param name="secretKey64">The secret key. The size must be <see cref="SecretKeySize"/> (64 bytes).</param>
+    /// <param name="seed32">The buffer that receives the seed: at least <see cref="SeedSize"/> (32) bytes. Trailing bytes are unchanged.</param>
     /// <exception cref="ArgumentOutOfRangeException">The size of a span is invalid.</exception>
     public static void SecretKeyToSeed(ReadOnlySpan<byte> secretKey64, Span<byte> seed32)
     {
@@ -118,10 +133,10 @@ public static class CryptoSign
     }
 
     /// <summary>
-    /// Extracts the public key(32) from a secret key(64).
+    /// Copies the public key (the last 32 bytes) from a secret key.
     /// </summary>
-    /// <param name="secretKey64">The secret key. The size must be <see cref="SecretKeySize"/>(64 bytes).</param>
-    /// <param name="publicKey32">A buffer of at least <see cref="PublicKeySize"/> (32) bytes. Trailing bytes are unchanged.</param>
+    /// <param name="secretKey64">The secret key. The size must be <see cref="SecretKeySize"/> (64 bytes).</param>
+    /// <param name="publicKey32">The buffer that receives the public key: at least <see cref="PublicKeySize"/> (32) bytes. Trailing bytes are unchanged.</param>
     /// <exception cref="ArgumentOutOfRangeException">The size of a span is invalid.</exception>
     public static void SecretKeyToPublicKey(ReadOnlySpan<byte> secretKey64, Span<byte> publicKey32)
     {
@@ -139,11 +154,11 @@ public static class CryptoSign
     }
 
     /// <summary>
-    /// Signs a message using a secret key(64).
+    /// Signs a message with a secret key.
     /// </summary>
-    /// <param name="message">The message to be signed.</param>
-    /// <param name="secretKey64">The secret key. The size must be <see cref="SecretKeySize"/>(64 bytes).</param>
-    /// <param name="signature64">A span to hold the signature. The size must be <see cref="SignatureSize"/>(64 bytes).<br/>
+    /// <param name="message">The message to sign. It may be empty.</param>
+    /// <param name="secretKey64">The signer's secret key. The size must be <see cref="SecretKeySize"/> (64 bytes).</param>
+    /// <param name="signature64">The buffer that receives the signature. The size must be <see cref="SignatureSize"/> (64 bytes).
     /// It may overlap <paramref name="message"/>.</param>
     /// <exception cref="ArgumentOutOfRangeException">The size of a span is invalid.</exception>
     public static void Sign(ReadOnlySpan<byte> message, ReadOnlySpan<byte> secretKey64, Span<byte> signature64)
@@ -170,13 +185,13 @@ public static class CryptoSign
     }
 
     /// <summary>
-    /// Verifies a message signature using a public key(32).
+    /// Verifies the signature of a message with the signer's public key.
     /// </summary>
-    /// <param name="message">The message span to be verified.</param>
-    /// <param name="publicKey32">The public key. The size must be <see cref="PublicKeySize"/>(32 bytes).</param>
-    /// <param name="signature64">The signature. The size must be <see cref="SignatureSize"/>(64 bytes).</param>
+    /// <param name="message">The signed message.</param>
+    /// <param name="publicKey32">The signer's public key. The size must be <see cref="PublicKeySize"/> (32 bytes).</param>
+    /// <param name="signature64">The signature from <see cref="Sign"/>. The size must be <see cref="SignatureSize"/> (64 bytes).</param>
     /// <returns><see langword="true"/> if the signature is valid; otherwise, <see langword="false"/>.</returns>
-    /// <exception cref="ArgumentOutOfRangeException">The size of a span is invalid.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The size of a span is invalid. Check the lengths of untrusted input first.</exception>
     public static bool Verify(ReadOnlySpan<byte> message, ReadOnlySpan<byte> publicKey32, ReadOnlySpan<byte> signature64)
     {
         if (publicKey32.Length != PublicKeySize)

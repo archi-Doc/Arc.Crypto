@@ -11,16 +11,17 @@ using System.Runtime.Intrinsics.X86;
 namespace Arc.Crypto;
 
 /// <summary>
-/// Adler-32 checksum (RFC 1950). Not cryptographic.
+/// Adler-32 checksum (RFC 1950, zlib). It detects accidental errors only; it is not cryptographic.
 /// </summary>
 /// <remarks>
-/// <see cref="GetHash(ReadOnlySpan{byte})"/>, <see cref="GetHash(byte[], int, int)"/> and <see cref="HashFinal"/> return the value in native byte order (<see cref="BitConverter.GetBytes(uint)"/>), which is little-endian on common platforms, not the big-endian order of the zlib trailer.<br/>
-/// <see cref="HashFinal"/> does not reset the state; call <see cref="HashInitialize"/> before starting a new hash.
+/// For one-shot use, call <see cref="Hash32(ReadOnlySpan{byte})"/>, which is thread-safe and does not allocate. Instances (<see cref="IHash"/>) are not thread-safe.<br/>
+/// Methods that return a byte array use native byte order (<see cref="BitConverter.GetBytes(uint)"/>), which is little-endian on common platforms, not the big-endian order of the zlib trailer.<br/>
+/// <see cref="HashFinal"/> does not reset the state; call <see cref="HashInitialize"/> before the next calculation.
 /// </remarks>
 public class Adler32 : IHash
 {
     /// <summary>
-    /// Length of the hash in bytes.
+    /// The checksum size in bytes (4).
     /// </summary>
     public const int HashLength = 4;
 
@@ -53,10 +54,10 @@ public class Adler32 : IHash
     internal static bool IsVector128Supported => Ssse3.IsSupported || AdvSimd.IsSupported;
 
     /// <summary>
-    /// Calculates the Adler-32 checksum of the input.
+    /// Computes the Adler-32 checksum.
     /// </summary>
-    /// <param name="input">The read-only span that contains input data.</param>
-    /// <returns>A 32bit hash.</returns>
+    /// <param name="input">The data to hash.</param>
+    /// <returns>The 32-bit checksum. It is 1 for empty input.</returns>
     public static uint Hash32(ReadOnlySpan<byte> input)
     {
         var checksum = Update(1, input);
@@ -67,10 +68,10 @@ public class Adler32 : IHash
     }
 
     /// <summary>
-    /// Calculates the Adler-32 checksum of the string's UTF-16 code units in native byte order, not of its UTF-8 bytes.
+    /// Computes the Adler-32 checksum of the string's raw UTF-16 bytes (native byte order), not of its UTF-8 bytes. A <see langword="null"/> string is treated as empty.
     /// </summary>
     /// <param name="str">The string to hash.</param>
-    /// <returns>A 32bit hash.</returns>
+    /// <returns>The 32-bit checksum.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static unsafe uint Hash32(string str) => Hash32(MemoryMarshal.Cast<char, byte>(str));
 
@@ -95,7 +96,10 @@ public class Adler32 : IHash
     /// <inheritdoc/>
     public void HashUpdate(byte[] input, int inputOffset, int inputCount) => this.HashUpdate(input.AsSpan(inputOffset, inputCount));
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Returns the checksum of the appended data in native byte order. The state is not reset.
+    /// </summary>
+    /// <returns>A new 4-byte array that contains the checksum.</returns>
     public byte[] HashFinal()
     {
         return BitConverter.GetBytes(this.checksum);

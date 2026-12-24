@@ -5,47 +5,71 @@ using System.Security.Cryptography;
 namespace Arc.Crypto;
 
 /// <summary>
-/// A low-level helper class for crypto_box functions in Libsodium, which implements public-key authenticated encryption.<br/>
-/// Seed 32bytes, Secret key 32bytes, Public key 32bytes, Nonce 24bytes, Mac 16bytes.<br/>
-/// Key exchange: X25519, Encryption: XSalsa20, Authentication: Poly1305.
+/// Public-key authenticated encryption with X25519 and XSalsa20-Poly1305 (Libsodium crypto_box).<br/>
+/// The sender encrypts with their own secret key and the recipient's public key; the recipient decrypts with their own secret key and the sender's public key.
 /// </summary>
+/// <remarks>
+/// Sizes: seed, secret key and public key 32 bytes, nonce 24 bytes, MAC 16 bytes.<br/>
+/// Output layout: MAC, then encrypted message. The nonce is not included; store or send it with the ciphertext.<br/>
+/// Use a new nonce for every message between the same two key pairs, in either direction. A random nonce from <see cref="CryptoRandom.NextBytes"/> is safe at this size.<br/>
+/// The output buffer is the last parameter, and the secret key comes before the public key.<br/>
+/// These keys are not Ed25519 signing keys. To sign and encrypt with keys derived from one seed, use <see cref="CryptoDual"/>.<br/>
+/// All methods are thread-safe.
+/// </remarks>
+/// <example>
+/// <code>
+/// // Each side creates a key pair and sends the public key to the other side.
+/// CryptoBox.CreateKeyPair(aliceSecretKey, alicePublicKey);
+/// CryptoBox.CreateKeyPair(bobSecretKey, bobPublicKey);
+///
+/// // Alice encrypts a message for Bob.
+/// var nonce = new byte[CryptoBox.NonceSize];
+/// CryptoRandom.NextBytes(nonce); // New nonce for every message.
+/// var ciphertext = new byte[message.Length + CryptoBox.MacSize];
+/// CryptoBox.Encrypt(message, nonce, aliceSecretKey, bobPublicKey, ciphertext);
+///
+/// // Bob decrypts the message from Alice.
+/// var plaintext = new byte[ciphertext.Length - CryptoBox.MacSize];
+/// bool valid = CryptoBox.TryDecrypt(ciphertext, nonce, bobSecretKey, alicePublicKey, plaintext);
+/// </code>
+/// </example>
 public static class CryptoBox
 {
     /// <summary>
-    /// The size of the seed in bytes.
+    /// The seed size in bytes (32).
     /// </summary>
     public const int SeedSize = 32; // crypto_box_SEEDBYTES = crypto_box_curve25519xsalsa20poly1305_SEEDBYTES
 
     /// <summary>
-    /// The size of the secret key in bytes.
+    /// The secret key size in bytes (32).
     /// </summary>
     public const int SecretKeySize = 32; // crypto_box_SECRETKEYBYTES = crypto_box_curve25519xsalsa20poly1305_SECRETKEYBYTES
 
     /// <summary>
-    /// The size of the public key in bytes.
+    /// The public key size in bytes (32).
     /// </summary>
     public const int PublicKeySize = 32; // crypto_box_PUBLICKEYBYTES = crypto_box_curve25519xsalsa20poly1305_PUBLICKEYBYTES
 
     /// <summary>
-    /// The size of the nonce in bytes.
+    /// The nonce size in bytes (24).
     /// </summary>
     public const int NonceSize = 24; // crypto_box_curve25519xsalsa20poly1305_NONCEBYTES
 
     /// <summary>
-    /// The size of the message authentication code in bytes.
+    /// The size of the message authentication code in bytes (16). The ciphertext is this much longer than the plaintext.
     /// </summary>
     public const int MacSize = 16; // crypto_box_curve25519xsalsa20poly1305_MACBYTES
 
     /// <summary>
-    /// The size of the raw X25519 shared secret in bytes.
+    /// The size of the raw X25519 shared secret in bytes (32).
     /// </summary>
     public const int SharedSecretSize = 32;
 
     /// <summary>
-    /// Creates a random key pair (secret key 32 bytes, public key 32 bytes).
+    /// Creates a random X25519 key pair.
     /// </summary>
-    /// <param name="secretKey32">The buffer to hold the secret key. The size must be <see cref="SecretKeySize"/>(32 bytes).</param>
-    /// <param name="publicKey32">The buffer to hold the public key. The size must be <see cref="PublicKeySize"/>(32 bytes).</param>
+    /// <param name="secretKey32">The buffer that receives the secret key. The size must be <see cref="SecretKeySize"/> (32 bytes).</param>
+    /// <param name="publicKey32">The buffer that receives the public key. The size must be <see cref="PublicKeySize"/> (32 bytes).</param>
     /// <exception cref="ArgumentOutOfRangeException">The size of a span is invalid.</exception>
     public static void CreateKeyPair(Span<byte> secretKey32, Span<byte> publicKey32)
     {
@@ -63,11 +87,11 @@ public static class CryptoBox
     }
 
     /// <summary>
-    /// Creates a deterministic key pair (secret key 32 bytes, public key 32 bytes) from a 32-byte seed.
+    /// Creates an X25519 key pair from a seed. The same seed always gives the same key pair.
     /// </summary>
-    /// <param name="seed32">The seed to generate the key pair. The size must be <see cref="SeedSize"/>(32 bytes).</param>
-    /// <param name="secretKey32">The buffer to hold the secret key. The size must be <see cref="SecretKeySize"/>(32 bytes).</param>
-    /// <param name="publicKey32">The buffer to hold the public key. The size must be <see cref="PublicKeySize"/>(32 bytes).</param>
+    /// <param name="seed32">The secret seed. The size must be <see cref="SeedSize"/> (32 bytes).</param>
+    /// <param name="secretKey32">The buffer that receives the secret key. The size must be <see cref="SecretKeySize"/> (32 bytes).</param>
+    /// <param name="publicKey32">The buffer that receives the public key. The size must be <see cref="PublicKeySize"/> (32 bytes).</param>
     /// <exception cref="ArgumentOutOfRangeException">The size of a span is invalid.</exception>
     public static void CreateKeyPair(ReadOnlySpan<byte> seed32, Span<byte> secretKey32, Span<byte> publicKey32)
     {
@@ -90,16 +114,16 @@ public static class CryptoBox
     }
 
     /// <summary>
-    /// Encrypts a message with the sender's secret key and the recipient's public key.<br/>
-    /// Output layout: MAC(16) followed by the encrypted message.
+    /// Encrypts and authenticates a message with the sender's secret key and the recipient's public key.
     /// </summary>
-    /// <param name="plaintext">The message to encrypt.</param>
-    /// <param name="nonce24">A nonce that must not be reused with the same pair of keys. The size must be <see cref="NonceSize"/>(24 bytes).</param>
-    /// <param name="secretKey32">The sender's secret key. The size must be <see cref="SecretKeySize"/>(32 bytes).</param>
-    /// <param name="publicKey32">The recipient's public key. The size must be <see cref="PublicKeySize"/>(32 bytes).</param>
-    /// <param name="ciphertext">The buffer to hold the encrypted message. The size must be plaintext length + <see cref="MacSize"/>(16 bytes).</param>
+    /// <param name="plaintext">The message to encrypt. It may be empty.</param>
+    /// <param name="nonce24">The nonce. The size must be <see cref="NonceSize"/> (24 bytes). Never reuse a nonce with the same pair of keys.</param>
+    /// <param name="secretKey32">The sender's secret key. The size must be <see cref="SecretKeySize"/> (32 bytes).</param>
+    /// <param name="publicKey32">The recipient's public key. The size must be <see cref="PublicKeySize"/> (32 bytes).</param>
+    /// <param name="ciphertext">The output buffer: MAC (16), then the encrypted message.<br/>
+    /// The size must be exactly the plaintext length + <see cref="MacSize"/> (16 bytes). It may overlap <paramref name="plaintext"/>.</param>
     /// <exception cref="ArgumentOutOfRangeException">The size of a span is invalid.</exception>
-    /// <exception cref="CryptographicException">The recipient public key is invalid; the ciphertext buffer is cleared.</exception>
+    /// <exception cref="CryptographicException">Libsodium rejected <paramref name="publicKey32"/> as unsafe (for example, all zeros); <paramref name="ciphertext"/> is cleared.</exception>
     public static void Encrypt(ReadOnlySpan<byte> plaintext, ReadOnlySpan<byte> nonce24, ReadOnlySpan<byte> secretKey32, ReadOnlySpan<byte> publicKey32, Span<byte> ciphertext)
     {
         if (nonce24.Length != NonceSize)
@@ -130,14 +154,15 @@ public static class CryptoBox
     }
 
     /// <summary>
-    /// Verifies and decrypts a ciphertext produced by <see cref="Encrypt"/> (MAC(16) followed by the encrypted message).
+    /// Verifies and decrypts a ciphertext produced by <see cref="Encrypt"/>. Always check the return value before using the plaintext.
     /// </summary>
-    /// <param name="ciphertext">The ciphertext. Must be at least <see cref="MacSize"/>(16 bytes).</param>
-    /// <param name="nonce24">The nonce used for encryption. The size must be <see cref="NonceSize"/>(24 bytes).</param>
-    /// <param name="secretKey32">The recipient's secret key. The size must be <see cref="SecretKeySize"/>(32 bytes).</param>
-    /// <param name="publicKey32">The sender's public key. The size must be <see cref="PublicKeySize"/>(32 bytes).</param>
-    /// <param name="plaintext">The buffer to hold the decrypted message. The size must be ciphertext length - <see cref="MacSize"/>(16 bytes).</param>
-    /// <returns><see langword="true"/> on success; <see langword="false"/> if authentication fails or the sender public key is invalid.</returns>
+    /// <param name="ciphertext">MAC (16), then the encrypted message. The size must be at least <see cref="MacSize"/> (16 bytes).</param>
+    /// <param name="nonce24">The nonce used for encryption. The size must be <see cref="NonceSize"/> (24 bytes).</param>
+    /// <param name="secretKey32">The recipient's secret key. The size must be <see cref="SecretKeySize"/> (32 bytes).</param>
+    /// <param name="publicKey32">The sender's public key. The size must be <see cref="PublicKeySize"/> (32 bytes).</param>
+    /// <param name="plaintext">The output buffer. The size must be exactly the ciphertext length - <see cref="MacSize"/> (16 bytes).
+    /// It may overlap <paramref name="ciphertext"/>. Do not use its content if the method returns <see langword="false"/>.</param>
+    /// <returns><see langword="true"/> on success; <see langword="false"/> if a key, the nonce or the ciphertext does not match, or if the public key is rejected.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The size of a span is invalid.</exception>
     public static bool TryDecrypt(ReadOnlySpan<byte> ciphertext, ReadOnlySpan<byte> nonce24, ReadOnlySpan<byte> secretKey32, ReadOnlySpan<byte> publicKey32, Span<byte> plaintext)
     {
@@ -170,14 +195,17 @@ public static class CryptoBox
     }
 
     /// <summary>
-    /// Computes a raw X25519 shared secret. Derive a session key from it with a KDF
-    /// that binds both public keys in a consistent order and the protocol context.
+    /// Computes the raw X25519 shared secret. Both sides get the same value from their own secret key and the other side's public key.
     /// </summary>
-    /// <param name="secretKey32">The secret key to use for key derivation. The size must be <see cref="SecretKeySize"/>(32 bytes).</param>
-    /// <param name="publicKey32">The public key to use for key derivation. The size must be <see cref="PublicKeySize"/>(32 bytes).</param>
-    /// <param name="sharedSecret">The output buffer, exactly <see cref="SharedSecretSize"/> (32) bytes.</param>
+    /// <remarks>
+    /// Do not use the result directly as an encryption key. Pass it through a KDF, such as <see cref="Blake3Hasher.NewDeriveKey(string)"/>,
+    /// together with both public keys in a fixed order; the KDF context identifies the protocol.
+    /// </remarks>
+    /// <param name="secretKey32">Your own secret key. The size must be <see cref="SecretKeySize"/> (32 bytes).</param>
+    /// <param name="publicKey32">The other side's public key. The size must be <see cref="PublicKeySize"/> (32 bytes).</param>
+    /// <param name="sharedSecret">The output buffer. The size must be <see cref="SharedSecretSize"/> (32 bytes).</param>
     /// <exception cref="ArgumentOutOfRangeException">The size of a span is invalid.</exception>
-    /// <exception cref="CryptographicException">The public key is invalid for key agreement; the output is cleared.</exception>
+    /// <exception cref="CryptographicException">Libsodium rejected <paramref name="publicKey32"/> as unsafe (for example, all zeros); <paramref name="sharedSecret"/> is cleared.</exception>
     public static void DeriveSharedSecret(ReadOnlySpan<byte> secretKey32, ReadOnlySpan<byte> publicKey32, Span<byte> sharedSecret)
     {
         if (secretKey32.Length != SecretKeySize)

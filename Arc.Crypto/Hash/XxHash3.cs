@@ -10,25 +10,39 @@ namespace Arc.Crypto;
 
 // Ported from System.IO.Hashing.XxHash3.
 
-/// <summary>Provides an implementation of the XXH3 hash algorithm for generating a 64-bit hash.</summary>
+/// <summary>
+/// XXH3 (64-bit), a fast non-cryptographic hash with an optional seed. A good default for hash tables, caches and fingerprints of trusted data.
+/// </summary>
 /// <remarks>
-/// For methods that persist the computed numerical hash value as bytes,
-/// the value is written in the Big Endian byte order.
+/// The values are the same as those of System.IO.Hashing.XxHash3. Methods that return or write bytes use big-endian byte order.<br/>
+/// The static methods are thread-safe. An instance hashes data supplied in parts and is not thread-safe. This class does not implement <see cref="IHash"/>.
 /// </remarks>
+/// <example>
+/// <code>
+/// ulong hash = XxHash3.Hash64(data);
+///
+/// var xx = new XxHash3();
+/// xx.Append(part1);
+/// xx.Append(part2);
+/// ulong hash2 = xx.GetCurrentHashAsUInt64(); // Same as Hash64(part1 + part2).
+/// </code>
+/// </example>
 [SkipLocalsInit]
 public sealed unsafe class XxHash3
 {
     /// <summary>
-    /// Length of the hash in bytes.
+    /// The hash size in bytes (8).
     /// </summary>
     public const int HashLength = 8;
 
     private State state;
 
-    /// <summary>Computes the XXH3 hash of the provided data.</summary>
+    /// <summary>
+    /// Computes the XXH3 hash.
+    /// </summary>
     /// <param name="source">The data to hash.</param>
-    /// <param name="seed">The seed value for this hash computation.</param>
-    /// <returns>The computed XXH3 hash.</returns>
+    /// <param name="seed">The seed. The default is 0. Different seeds give unrelated hash values.</param>
+    /// <returns>The 64-bit hash.</returns>
     public static unsafe ulong Hash64(ReadOnlySpan<byte> source, long seed = 0)
     {
         uint length = (uint)source.Length;
@@ -54,57 +68,67 @@ public sealed unsafe class XxHash3
     }
 
     /// <summary>
-    /// Computes the XXH3 hash (seed 0) of the characters' raw UTF-16 bytes (not UTF-8).
+    /// Computes the XXH3 hash (seed 0) of the characters' raw UTF-16 bytes, not of their UTF-8 bytes.
     /// </summary>
     /// <param name="input">The characters to hash.</param>
-    /// <returns>The computed XXH3 hash.</returns>
+    /// <returns>The 64-bit hash.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static unsafe ulong Hash64(ReadOnlySpan<char> input)
         => Hash64(MemoryMarshal.Cast<char, byte>(input));
 
     /// <summary>
-    /// Computes the XXH3 hash (seed 0) of the string's raw UTF-16 bytes (not UTF-8). A <see langword="null"/> string is treated as empty.
+    /// Computes the XXH3 hash (seed 0) of the string's raw UTF-16 bytes, not of its UTF-8 bytes. A <see langword="null"/> string is treated as empty.
     /// </summary>
     /// <param name="str">The string to hash.</param>
-    /// <returns>The computed XXH3 hash.</returns>
+    /// <returns>The 64-bit hash.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static unsafe ulong Hash64(string str)
         => Hash64(MemoryMarshal.Cast<char, byte>(str));
 
-    /// <summary>Initializes a new instance of the <see cref="XxHash3"/> class using the default seed value 0.</summary>
+    /// <summary>
+    /// Initializes a new instance of the <see cref="XxHash3"/> class with the seed 0, ready to receive data.
+    /// </summary>
     public XxHash3()
         : this(0)
     {
     }
 
-    /// <summary>Initializes a new instance of the <see cref="XxHash3"/> class using the specified seed.</summary>
+    /// <summary>
+    /// Initializes a new instance of the <see cref="XxHash3"/> class with the specified seed, ready to receive data.
+    /// </summary>
     /// <param name="seed">The seed.</param>
     public XxHash3(long seed)
     {
         Initialize(ref this.state, (ulong)seed);
     }
 
-    /// <summary>Computes the XXH3 hash of the provided <paramref name="source"/> data.</summary>
+    /// <summary>
+    /// Computes the XXH3 hash (seed 0) as bytes.
+    /// </summary>
     /// <param name="source">The data to hash.</param>
-    /// <returns>The XXH3 64-bit hash code of the provided data.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="source"/> is null.</exception>
+    /// <returns>A new 8-byte array that contains the hash in big-endian byte order.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> is <see langword="null"/>.</exception>
     public static byte[] Hash(byte[] source) => Hash(source, seed: 0);
 
-    /// <summary>Computes the XXH3 hash of the provided data using the provided seed.</summary>
+    /// <summary>
+    /// Computes the XXH3 hash as bytes with the specified seed.
+    /// </summary>
     /// <param name="source">The data to hash.</param>
-    /// <param name="seed">The seed value for this hash computation.</param>
-    /// <returns>The XXH3 64-bit hash code of the provided data.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="source"/> is null.</exception>
+    /// <param name="seed">The seed.</param>
+    /// <returns>A new 8-byte array that contains the hash in big-endian byte order.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> is <see langword="null"/>.</exception>
     public static byte[] Hash(byte[] source, long seed)
     {
         ArgumentNullException.ThrowIfNull(source);
         return Hash(new ReadOnlySpan<byte>(source), seed);
     }
 
-    /// <summary>Computes the XXH3 hash of the provided <paramref name="source"/> data using the optionally provided <paramref name="seed"/>.</summary>
+    /// <summary>
+    /// Computes the XXH3 hash as bytes.
+    /// </summary>
     /// <param name="source">The data to hash.</param>
-    /// <param name="seed">The seed value for this hash computation. The default is zero.</param>
-    /// <returns>The XXH3 64-bit hash code of the provided data.</returns>
+    /// <param name="seed">The seed. The default is 0.</param>
+    /// <returns>A new 8-byte array that contains the hash in big-endian byte order.</returns>
     public static byte[] Hash(ReadOnlySpan<byte> source, long seed = 0)
     {
         byte[] result = new byte[HashLength];
@@ -113,12 +137,14 @@ public sealed unsafe class XxHash3
         return result;
     }
 
-    /// <summary>Computes the XXH3 hash of the provided <paramref name="source"/> data into the provided <paramref name="destination"/> using the optionally provided <paramref name="seed"/>.</summary>
+    /// <summary>
+    /// Computes the XXH3 hash and writes it to <paramref name="destination"/> in big-endian byte order.
+    /// </summary>
     /// <param name="source">The data to hash.</param>
-    /// <param name="destination">The buffer that receives the computed 64-bit hash code.</param>
-    /// <param name="seed">The seed value for this hash computation. The default is zero.</param>
-    /// <returns>The number of bytes written to <paramref name="destination"/>.</returns>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="destination"/> is shorter than <see cref="HashLength"/> (8 bytes).</exception>
+    /// <param name="destination">A buffer of at least <see cref="HashLength"/> (8) bytes.</param>
+    /// <param name="seed">The seed. The default is 0.</param>
+    /// <returns>The number of bytes written, which is always 8.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="destination"/> is too small.</exception>
     public static int Hash(ReadOnlySpan<byte> source, Span<byte> destination, long seed = 0)
     {
         if (destination.Length < sizeof(long))
@@ -136,21 +162,27 @@ public sealed unsafe class XxHash3
         return HashLength;
     }
 
-    /// <summary>Resets the hash computation to the initial state.</summary>
+    /// <summary>
+    /// Discards the appended data, so that the instance can hash other data. The seed is kept.
+    /// </summary>
     public void Reset()
     {
         XxHashShared.Reset(ref this.state);
     }
 
-    /// <summary>Appends the contents of <paramref name="source"/> to the data already processed for the current hash computation.</summary>
-    /// <param name="source">The data to process.</param>
+    /// <summary>
+    /// Appends data to the hash. It can be called any number of times.
+    /// </summary>
+    /// <param name="source">The data to append.</param>
     public void Append(ReadOnlySpan<byte> source)
     {
         XxHashShared.Append(ref this.state, source);
     }
 
-    /// <summary>Gets the current computed hash value without modifying accumulated state.</summary>
-    /// <returns>The hash value for the data already provided.</returns>
+    /// <summary>
+    /// Returns the hash of the data appended so far. The state is not changed, so more data can be appended afterward.
+    /// </summary>
+    /// <returns>The 64-bit hash, the same as <see cref="Hash64(ReadOnlySpan{byte}, long)"/> of the concatenated data with the same seed.</returns>
     public ulong GetCurrentHashAsUInt64()
     {
         ulong current;

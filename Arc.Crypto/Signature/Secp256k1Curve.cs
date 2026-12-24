@@ -11,12 +11,12 @@ namespace Arc.Crypto.EC;
 #pragma warning disable SA1405 // Debug.Assert should provide message text
 
 /// <summary>
-/// The secp256k1 elliptic curve, as used by Bitcoin and other systems.
+/// The secp256k1 elliptic curve, used by Bitcoin and other systems. Use the shared <see cref="Instance"/>; see <see cref="ECCurveBase"/> for the operations and data formats.
 /// </summary>
 public class Secp256k1Curve : ECCurveBase
 {
     /// <summary>
-    /// The number of 32-bit words in a field element.
+    /// The number of 32-bit words in a field element (8).
     /// </summary>
     public const int P256UIntLength = 8;
 
@@ -41,12 +41,12 @@ public class Secp256k1Curve : ECCurveBase
     public const string HexOrder = "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141";
 
     /// <summary>
-    /// The shared instance of the secp256k1 curve.
+    /// The shared, thread-safe instance.
     /// </summary>
     public static readonly Secp256k1Curve Instance = new();
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="Secp256k1Curve"/> class.
+    /// Initializes a new instance of the <see cref="Secp256k1Curve"/> class. Prefer the shared <see cref="Instance"/>.
     /// </summary>
     public Secp256k1Curve()
         : base(P256UIntLength, HexQ, HexA, HexB, HexOrder)

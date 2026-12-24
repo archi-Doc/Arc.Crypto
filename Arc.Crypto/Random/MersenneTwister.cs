@@ -11,14 +11,17 @@ using System.Security.Cryptography;
 namespace Arc.Crypto;
 
 /// <summary>
-/// Represents a pseudo-random number generator based on the 64-bit Mersenne Twister (MT19937-64).<br/>
-/// This class is NOT thread-safe.<br/>
-/// Consider using a <see langword="lock"/> statement or <see cref="RandomVault"/> in multi-threaded applications.
+/// The 64-bit Mersenne Twister pseudo-random number generator (MT19937-64). Use it to reproduce sequences of the reference implementation; otherwise, <see cref="Xoshiro256StarStar"/> is smaller and faster to create.
 /// </summary>
+/// <remarks>
+/// Not cryptographically secure; use <see cref="RandomVault.Default"/> for secrets.<br/>
+/// Not thread-safe; use one instance per thread, or wrap it in a <see cref="RandomVault"/>.<br/>
+/// A single seed is expanded like <c>init_genrand64</c> and a seed array like <c>init_by_array64</c> of the reference implementation. The constructor without a seed uses a random seed.
+/// </remarks>
 public class MersenneTwister : RandomUInt64Base
 {
     /// <summary>
-    /// The size in bytes of the internal state buffer.
+    /// The size of the internal state in bytes (2496).
     /// </summary>
     public const int StateSize = NN * sizeof(ulong);
     private const int NN = 312;
@@ -31,8 +34,7 @@ public class MersenneTwister : RandomUInt64Base
     private const ulong TemperD = 0xFFF7EEE000000000UL;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="MersenneTwister"/> class.<br/>
-    /// The generator is initialized by random seeds (<see cref="RandomNumberGenerator"/>).
+    /// Initializes a new instance of the <see cref="MersenneTwister"/> class with a random seed from <see cref="RandomNumberGenerator"/>.
     /// </summary>
     public unsafe MersenneTwister()
     {
@@ -47,28 +49,27 @@ public class MersenneTwister : RandomUInt64Base
     }
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="MersenneTwister"/> class with the specified seed.<br/>
-    /// Equivalent to <see cref="MersenneTwister(ulong)"/>.
+    /// Initializes a new instance of the <see cref="MersenneTwister"/> class with the specified seed. It is equivalent to <see cref="MersenneTwister(ulong)"/> with the same value.
     /// </summary>
-    /// <param name="seed">The seed value.</param>
+    /// <param name="seed">The seed. Any value is valid, including 0.</param>
     public MersenneTwister(uint seed)
     {
         this.Reset(seed);
     }
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="MersenneTwister"/> class with the specified seed.
+    /// Initializes a new instance of the <see cref="MersenneTwister"/> class with the specified seed. The same seed always gives the same sequence.
     /// </summary>
-    /// <param name="seed">The seed value.</param>
+    /// <param name="seed">The seed. Any value is valid, including 0.</param>
     public MersenneTwister(ulong seed)
     {
         this.Reset(seed);
     }
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="MersenneTwister"/> class with the specified seed words.
+    /// Initializes a new instance of the <see cref="MersenneTwister"/> class with the specified array of seed words.
     /// </summary>
-    /// <param name="seedArray">A non-empty array of 64-bit seed words.</param>
+    /// <param name="seedArray">A non-empty array of 64-bit words.</param>
     /// <exception cref="ArgumentNullException"><paramref name="seedArray"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="seedArray"/> is empty.</exception>
     public MersenneTwister(ulong[] seedArray)
@@ -77,9 +78,9 @@ public class MersenneTwister : RandomUInt64Base
     }
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="MersenneTwister"/> class with the specified seed bytes.
+    /// Initializes a new instance of the <see cref="MersenneTwister"/> class with the specified array of seed bytes.
     /// </summary>
-    /// <param name="seedArray">A non-empty byte array whose length is a multiple of 8, read as 64-bit seed words in native byte order.</param>
+    /// <param name="seedArray">A non-empty array whose length is a multiple of 8, read as 64-bit words in native byte order.</param>
     /// <exception cref="ArgumentNullException"><paramref name="seedArray"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">The length of <paramref name="seedArray"/> is zero or not a multiple of 8.</exception>
     public MersenneTwister(byte[] seedArray)
@@ -88,9 +89,9 @@ public class MersenneTwister : RandomUInt64Base
     }
 
     /// <summary>
-    /// Resets the state with the specified seed.
+    /// Restarts the generator with the specified seed, as if it had just been created with it.
     /// </summary>
-    /// <param name="seed">The seed value.</param>
+    /// <param name="seed">The seed. Any value is valid, including 0.</param>
     public void Reset(ulong seed)
     {
         var mt = this.mt;
@@ -105,9 +106,9 @@ public class MersenneTwister : RandomUInt64Base
     }
 
     /// <summary>
-    /// Resets the state with the specified seed bytes.
+    /// Restarts the generator with the specified array of seed bytes.
     /// </summary>
-    /// <param name="seedArray">A non-empty byte array whose length is a multiple of 8, read as 64-bit seed words in native byte order.</param>
+    /// <param name="seedArray">A non-empty array whose length is a multiple of 8, read as 64-bit words in native byte order.</param>
     /// <exception cref="ArgumentNullException"><paramref name="seedArray"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">The length of <paramref name="seedArray"/> is zero or not a multiple of 8.</exception>
     public unsafe void Reset(byte[] seedArray)
@@ -126,9 +127,9 @@ public class MersenneTwister : RandomUInt64Base
     }
 
     /// <summary>
-    /// Resets the state with the specified seed words.
+    /// Restarts the generator with the specified array of seed words.
     /// </summary>
-    /// <param name="seedArray">A non-empty array of 64-bit seed words.</param>
+    /// <param name="seedArray">A non-empty array of 64-bit words.</param>
     /// <exception cref="ArgumentNullException"><paramref name="seedArray"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="seedArray"/> is empty.</exception>
     public unsafe void Reset(ulong[] seedArray)
@@ -145,11 +146,7 @@ public class MersenneTwister : RandomUInt64Base
         }
     }
 
-    /// <summary>
-    /// [0, 2^64-1]<br/>
-    /// Returns a random integer.
-    /// </summary>
-    /// <returns>A 64-bit unsigned integer [0, 2^64-1].</returns>
+    /// <inheritdoc/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public override ulong NextUInt64() => this.NextCore();
 

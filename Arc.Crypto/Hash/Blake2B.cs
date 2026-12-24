@@ -6,11 +6,11 @@ using System.Runtime.InteropServices;
 namespace Arc.Crypto;
 
 /// <summary>
-/// Provides methods for computing BLAKE2B cryptographic hashes.
+/// One-shot BLAKE2b with a 256-bit or 512-bit digest (Libsodium crypto_generichash, without a key).
 /// </summary>
 /// <remarks>
-/// This class includes methods for computing 256-bit and 512-bit BLAKE2B hashes.
-/// The hash can be returned in various formats including byte arrays, tuples of unsigned 64-bit words, and custom structs.
+/// All methods are thread-safe. The <c>Span</c>, <c>UInt64</c> and <c>Struct</c> methods do not allocate.<br/>
+/// The 256-bit digest is not the first half of the 512-bit digest. For incremental or keyed hashing, use <see cref="Blake3Hasher"/>.
 /// </remarks>
 public static class Blake2B
 {
@@ -18,10 +18,10 @@ public static class Blake2B
     private const int Hash512Size = 64;
 
     /// <summary>
-    /// Computes a 256-bit BLAKE2B hash of the input data and returns it as a byte array.
+    /// Computes the 256-bit BLAKE2b hash.
     /// </summary>
-    /// <param name="input">The input data to hash.</param>
-    /// <returns>A 256-bit hash as a byte array.</returns>
+    /// <param name="input">The data to hash.</param>
+    /// <returns>A new 32-byte array that contains the digest.</returns>
     public static byte[] Get256ByteArray(ReadOnlySpan<byte> input)
     {
         var output = new byte[Hash256Size];
@@ -42,10 +42,10 @@ public static class Blake2B
     }*/
 
     /// <summary>
-    /// Computes a 256-bit BLAKE2B hash of the input data and returns it as a tuple of ulongs.
+    /// Computes the 256-bit BLAKE2b hash as four 64-bit words.
     /// </summary>
-    /// <param name="input">The input data to hash.</param>
-    /// <returns>The hash as four unsigned 64-bit words in native byte order.</returns>
+    /// <param name="input">The data to hash.</param>
+    /// <returns>The digest bytes read as 64-bit words in native byte order. Store the digest bytes instead if the value must be portable.</returns>
     public static (ulong Hash0, ulong Hash1, ulong Hash2, ulong Hash3) Get256UInt64(ReadOnlySpan<byte> input)
     {
         Span<ulong> hash = stackalloc ulong[4];
@@ -54,10 +54,10 @@ public static class Blake2B
     }
 
     /// <summary>
-    /// Computes a 256-bit BLAKE2B hash of the input data and returns it as a Struct256.
+    /// Computes the 256-bit BLAKE2b hash as a <see cref="Struct256"/> (from Arc.Collections, namespace <c>Arc</c>).
     /// </summary>
-    /// <param name="input">The input data to hash.</param>
-    /// <returns>A Struct256 containing the 256-bit hash.</returns>
+    /// <param name="input">The data to hash.</param>
+    /// <returns>A <see cref="Struct256"/> that contains the digest bytes. Read them with <see cref="Struct256.AsSpan"/>.</returns>
     public static unsafe Struct256 Get256Struct(ReadOnlySpan<byte> input)
     {
         Struct256 st;
@@ -67,11 +67,11 @@ public static class Blake2B
     }
 
     /// <summary>
-    /// Computes a 256-bit BLAKE2B hash of the input data and writes it to the output span.
+    /// Computes the 256-bit BLAKE2b hash and writes the digest to <paramref name="output"/>.
     /// </summary>
-    /// <param name="input">The input data to hash.</param>
-    /// <param name="output">The span to write the 256-bit hash to.</param>
-    /// <exception cref="ArgumentException">Thrown when the output span length is not 32 bytes.</exception>
+    /// <param name="input">The data to hash.</param>
+    /// <param name="output">The output buffer. The size must be exactly 32 bytes.</param>
+    /// <exception cref="ArgumentException">The size of <paramref name="output"/> is not 32 bytes.</exception>
     public static void Get256Span(ReadOnlySpan<byte> input, Span<byte> output)
     {
         if (output.Length != Hash256Size)
@@ -90,10 +90,10 @@ public static class Blake2B
     }
 
     /// <summary>
-    /// Computes a 512-bit BLAKE2B hash of the input data and returns it as a byte array.
+    /// Computes the 512-bit BLAKE2b hash.
     /// </summary>
-    /// <param name="input">The input data to hash.</param>
-    /// <returns>A 512-bit hash as a byte array.</returns>
+    /// <param name="input">The data to hash.</param>
+    /// <returns>A new 64-byte array that contains the digest.</returns>
     public static byte[] Get512ByteArray(ReadOnlySpan<byte> input)
     {
         var output = new byte[Hash512Size];
@@ -102,11 +102,11 @@ public static class Blake2B
     }
 
     /// <summary>
-    /// Computes a 512-bit BLAKE2B hash of the input data and writes it to the output span.
+    /// Computes the 512-bit BLAKE2b hash and writes the digest to <paramref name="output"/>.
     /// </summary>
-    /// <param name="input">The input data to hash.</param>
-    /// <param name="output">The span to write the 512-bit hash to.</param>
-    /// <exception cref="ArgumentException">Thrown when the output span length is not 64 bytes.</exception>
+    /// <param name="input">The data to hash.</param>
+    /// <param name="output">The output buffer. The size must be exactly 64 bytes.</param>
+    /// <exception cref="ArgumentException">The size of <paramref name="output"/> is not 64 bytes.</exception>
     public static void Get512Span(ReadOnlySpan<byte> input, Span<byte> output)
     {
         if (output.Length != Hash512Size)

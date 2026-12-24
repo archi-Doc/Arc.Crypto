@@ -10,15 +10,19 @@ using System.Runtime.Intrinsics;
 namespace Arc.Crypto;
 
 /// <summary>
-/// Thread-safe SHA-3 helpers. Array overloads allocate their result; span and tuple overloads use stack storage.
+/// One-shot SHA3-256, SHA3-384 and SHA3-512, implemented in managed code. The results are standard SHA-3 (FIPS 202) digests, not the older Keccak variant.
 /// </summary>
+/// <remarks>
+/// All methods are thread-safe. The <c>Span</c> and <c>UInt64</c> methods do not allocate; the <c>ByteArray</c> methods allocate only the result.<br/>
+/// For data supplied in parts, use <see cref="Sha3_256"/>, <see cref="Sha3_384"/> or <see cref="Sha3_512"/>.
+/// </remarks>
 public static class Sha3Helper
 {
     /// <summary>
-    /// Computes the SHA3-256 hash and returns a new 32-byte array.
+    /// Computes the SHA3-256 hash.
     /// </summary>
-    /// <param name="input">The input to compute the hash for.</param>
-    /// <returns>The computed hash (32 bytes).</returns>
+    /// <param name="input">The data to hash.</param>
+    /// <returns>A new 32-byte array that contains the digest.</returns>
     [SkipLocalsInit]
     public static byte[] Get256ByteArray(ReadOnlySpan<byte> input)
     {
@@ -31,11 +35,11 @@ public static class Sha3Helper
     }
 
     /// <summary>
-    /// Computes the SHA3-256 hash and writes 32 bytes to the output.
+    /// Computes the SHA3-256 hash and writes the 32-byte digest to <paramref name="output"/>.
     /// </summary>
-    /// <param name="input">The input to compute the hash for.</param>
-    /// <param name="output">A buffer of at least 32 bytes; any trailing bytes are unchanged.</param>
-    /// <exception cref="ArgumentException">The output buffer is too small.</exception>
+    /// <param name="input">The data to hash.</param>
+    /// <param name="output">A buffer of at least 32 bytes. Trailing bytes are unchanged.</param>
+    /// <exception cref="ArgumentException"><paramref name="output"/> is too small.</exception>
     [SkipLocalsInit]
     public static void Get256Span(ReadOnlySpan<byte> input, Span<byte> output)
     {
@@ -46,10 +50,10 @@ public static class Sha3Helper
     }
 
     /// <summary>
-    /// Computes the SHA3-256 hash as 4 unsigned 64-bit words in native byte order.
+    /// Computes the SHA3-256 hash as four 64-bit words.
     /// </summary>
-    /// <param name="input">The input to compute the hash for.</param>
-    /// <returns>The hash bytes interpreted as unsigned 64-bit words in native byte order.</returns>
+    /// <param name="input">The data to hash.</param>
+    /// <returns>The digest bytes read as 64-bit words in native byte order. Store the digest bytes instead if the value must be portable.</returns>
     [SkipLocalsInit]
     public static (ulong Hash0, ulong Hash1, ulong Hash2, ulong Hash3) Get256UInt64(ReadOnlySpan<byte> input)
     {
@@ -61,10 +65,10 @@ public static class Sha3Helper
     }
 
     /// <summary>
-    /// Computes the SHA3-384 hash and returns a new 48-byte array.
+    /// Computes the SHA3-384 hash.
     /// </summary>
-    /// <param name="input">The input to compute the hash for.</param>
-    /// <returns>The computed hash (48 bytes).</returns>
+    /// <param name="input">The data to hash.</param>
+    /// <returns>A new 48-byte array that contains the digest.</returns>
     [SkipLocalsInit]
     public static byte[] Get384ByteArray(ReadOnlySpan<byte> input)
     {
@@ -77,11 +81,11 @@ public static class Sha3Helper
     }
 
     /// <summary>
-    /// Computes the SHA3-384 hash and writes 48 bytes to the output.
+    /// Computes the SHA3-384 hash and writes the 48-byte digest to <paramref name="output"/>.
     /// </summary>
-    /// <param name="input">The input to compute the hash for.</param>
-    /// <param name="output">A buffer of at least 48 bytes; any trailing bytes are unchanged.</param>
-    /// <exception cref="ArgumentException">The output buffer is too small.</exception>
+    /// <param name="input">The data to hash.</param>
+    /// <param name="output">A buffer of at least 48 bytes. Trailing bytes are unchanged.</param>
+    /// <exception cref="ArgumentException"><paramref name="output"/> is too small.</exception>
     [SkipLocalsInit]
     public static void Get384Span(ReadOnlySpan<byte> input, Span<byte> output)
     {
@@ -92,10 +96,10 @@ public static class Sha3Helper
     }
 
     /// <summary>
-    /// Computes the SHA3-384 hash as 6 unsigned 64-bit words in native byte order.
+    /// Computes the SHA3-384 hash as six 64-bit words.
     /// </summary>
-    /// <param name="input">The input to compute the hash for.</param>
-    /// <returns>The hash bytes interpreted as unsigned 64-bit words in native byte order.</returns>
+    /// <param name="input">The data to hash.</param>
+    /// <returns>The digest bytes read as 64-bit words in native byte order. Store the digest bytes instead if the value must be portable.</returns>
     [SkipLocalsInit]
     public static (ulong Hash0, ulong Hash1, ulong Hash2, ulong Hash3, ulong Hash4, ulong Hash5) Get384UInt64(ReadOnlySpan<byte> input)
     {
@@ -107,10 +111,10 @@ public static class Sha3Helper
     }
 
     /// <summary>
-    /// Computes the SHA3-512 hash and returns a new 64-byte array.
+    /// Computes the SHA3-512 hash.
     /// </summary>
-    /// <param name="input">The input to compute the hash for.</param>
-    /// <returns>The computed hash (64 bytes).</returns>
+    /// <param name="input">The data to hash.</param>
+    /// <returns>A new 64-byte array that contains the digest.</returns>
     [SkipLocalsInit]
     public static byte[] Get512ByteArray(ReadOnlySpan<byte> input)
     {
@@ -123,11 +127,11 @@ public static class Sha3Helper
     }
 
     /// <summary>
-    /// Computes the SHA3-512 hash and writes 64 bytes to the output.
+    /// Computes the SHA3-512 hash and writes the 64-byte digest to <paramref name="output"/>.
     /// </summary>
-    /// <param name="input">The input to compute the hash for.</param>
-    /// <param name="output">A buffer of at least 64 bytes; any trailing bytes are unchanged.</param>
-    /// <exception cref="ArgumentException">The output buffer is too small.</exception>
+    /// <param name="input">The data to hash.</param>
+    /// <param name="output">A buffer of at least 64 bytes. Trailing bytes are unchanged.</param>
+    /// <exception cref="ArgumentException"><paramref name="output"/> is too small.</exception>
     [SkipLocalsInit]
     public static void Get512Span(ReadOnlySpan<byte> input, Span<byte> output)
     {
@@ -138,10 +142,10 @@ public static class Sha3Helper
     }
 
     /// <summary>
-    /// Computes the SHA3-512 hash as 8 unsigned 64-bit words in native byte order.
+    /// Computes the SHA3-512 hash as eight 64-bit words.
     /// </summary>
-    /// <param name="input">The input to compute the hash for.</param>
-    /// <returns>The hash bytes interpreted as unsigned 64-bit words in native byte order.</returns>
+    /// <param name="input">The data to hash.</param>
+    /// <returns>The digest bytes read as 64-bit words in native byte order. Store the digest bytes instead if the value must be portable.</returns>
     [SkipLocalsInit]
     public static (ulong Hash0, ulong Hash1, ulong Hash2, ulong Hash3, ulong Hash4, ulong Hash5, ulong Hash6, ulong Hash7) Get512UInt64(ReadOnlySpan<byte> input)
     {

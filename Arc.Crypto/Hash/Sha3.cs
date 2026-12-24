@@ -9,37 +9,37 @@ using System.Runtime.CompilerServices;
 namespace Arc.Crypto;
 
 /// <summary>
-/// SHA3-256 Hash Class.
+/// SHA3-256 (32-byte digest) as an <see cref="IHash"/>, implemented in managed code. For one-shot hashing, <see cref="Sha3Helper.Get256Span"/> avoids allocation.
 /// </summary>
 public class Sha3_256 : Sha3
 {
     /// <summary>
-    /// Length of the hash in bytes.
+    /// The digest size in bytes (32).
     /// </summary>
     public const int HashLength = 32;
 
     /// <summary>
-    /// Calculates a hash from the given data and returns it as four 64-bit unsigned integers.
+    /// Computes the hash of the given data in one call, as four 64-bit words. It does not disturb an incremental calculation in progress.
     /// </summary>
-    /// <param name="input">The read-only span that contains input data.</param>
-    /// <returns>The hash as four unsigned 64-bit words in native byte order.</returns>
+    /// <param name="input">The data to hash.</param>
+    /// <returns>The digest bytes read as four 64-bit words in native byte order.</returns>
     public (ulong Hash0, ulong Hash1, ulong Hash2, ulong Hash3) GetHashUInt64(ReadOnlySpan<byte> input)
         => Sha3Helper.Get256UInt64(input);
 
     /// <summary>
-    /// Calculates a hash from the given data and returns it as four 64-bit unsigned integers.
+    /// Computes the hash of a part of an array in one call, as four 64-bit words. It does not disturb an incremental calculation in progress.
     /// </summary>
-    /// <param name="input">The byte array that contains input data.</param>
-    /// <param name="inputOffset">The offset into the input byte array from which to begin using data.</param>
-    /// <param name="inputCount">The number of bytes in the input byte array to use as data.</param>
-    /// <returns>The hash as four unsigned 64-bit words in native byte order.</returns>
+    /// <param name="input">The array that contains the data.</param>
+    /// <param name="inputOffset">The offset of the first byte to hash.</param>
+    /// <param name="inputCount">The number of bytes to hash.</param>
+    /// <returns>The digest bytes read as four 64-bit words in native byte order.</returns>
     public (ulong Hash0, ulong Hash1, ulong Hash2, ulong Hash3) GetHashUInt64(byte[] input, int inputOffset, int inputCount)
         => Sha3Helper.Get256UInt64(input.AsSpan(inputOffset, inputCount));
 
     /// <summary>
-    /// Completes the hash calculation, returns the result, and resets the state.
+    /// Completes the incremental calculation, returns the result as four 64-bit words, and resets the state.
     /// </summary>
-    /// <returns>The hash as four unsigned 64-bit words in native byte order.</returns>
+    /// <returns>The digest bytes read as four 64-bit words in native byte order.</returns>
     public (ulong Hash0, ulong Hash1, ulong Hash2, ulong Hash3) HashFinalUInt64()
     {
         var state = this.Squeeze();
@@ -59,12 +59,12 @@ public class Sha3_256 : Sha3
 }
 
 /// <summary>
-/// SHA3-384 Hash Class.
+/// SHA3-384 (48-byte digest) as an <see cref="IHash"/>, implemented in managed code. For one-shot hashing, <see cref="Sha3Helper.Get384Span"/> avoids allocation.
 /// </summary>
 public class Sha3_384 : Sha3
 {
     /// <summary>
-    /// Length of the hash in bytes.
+    /// The digest size in bytes (48).
     /// </summary>
     public const int HashLength = 48;
 
@@ -79,12 +79,12 @@ public class Sha3_384 : Sha3
 }
 
 /// <summary>
-/// SHA3-512 Hash Class.
+/// SHA3-512 (64-byte digest) as an <see cref="IHash"/>, implemented in managed code. For one-shot hashing, <see cref="Sha3Helper.Get512Span"/> avoids allocation.
 /// </summary>
 public class Sha3_512 : Sha3
 {
     /// <summary>
-    /// Length of the hash in bytes.
+    /// The digest size in bytes (64).
     /// </summary>
     public const int HashLength = 64;
 
@@ -99,9 +99,11 @@ public class Sha3_512 : Sha3
 }
 
 /// <summary>
-/// Base class for the managed SHA-3 implementations.<br/>
-/// One-shot methods (GetHash) do not affect an incremental calculation in progress.
+/// Base class of <see cref="Sha3_256"/>, <see cref="Sha3_384"/> and <see cref="Sha3_512"/>.
 /// </summary>
+/// <remarks>
+/// <c>GetHash</c> does not disturb an incremental calculation in progress, and <c>HashFinal</c> resets the state. Instances hold no native resources and are not thread-safe.
+/// </remarks>
 public abstract class Sha3 : IHash
 {
     private readonly ulong[] state = new ulong[KeccakSpongeStruct.StateLength];
@@ -114,7 +116,7 @@ public abstract class Sha3 : IHash
     public virtual uint HashBits => 0;
 
     /// <summary>
-    /// Gets the hash size in bytes, such as 32 or 64.
+    /// Gets the digest size in bytes, such as 32 or 64.
     /// </summary>
     public virtual uint HashBytes => this.HashBits / 8;
 
@@ -134,10 +136,10 @@ public abstract class Sha3 : IHash
         => this.GetHash(input.AsSpan(inputOffset, inputCount));
 
     /// <summary>
-    /// Calculates a hash from the given data and writes it to <paramref name="output"/>.
+    /// Computes the hash of the given data in one call and writes it to <paramref name="output"/>, without allocation. It does not disturb an incremental calculation in progress.
     /// </summary>
-    /// <param name="input">The read-only span that contains input data.</param>
-    /// <param name="output">A buffer of at least <see cref="HashBits"/> / 8 bytes; any trailing bytes are unchanged.</param>
+    /// <param name="input">The data to hash.</param>
+    /// <param name="output">A buffer of at least <see cref="HashBytes"/> bytes. Trailing bytes are unchanged.</param>
     /// <exception cref="ArgumentException"><paramref name="output"/> is too small.</exception>
     [SkipLocalsInit]
     public void GetHash(ReadOnlySpan<byte> input, Span<byte> output)
@@ -157,9 +159,9 @@ public abstract class Sha3 : IHash
     }
 
     /// <summary>
-    /// Completes the hash calculation, writes the result to <paramref name="output"/>, and resets the state.
+    /// Completes the incremental calculation, writes the result to <paramref name="output"/>, and resets the state.
     /// </summary>
-    /// <param name="output">A buffer of at least <see cref="HashBits"/> / 8 bytes; any trailing bytes are unchanged.</param>
+    /// <param name="output">A buffer of at least <see cref="HashBytes"/> bytes. Trailing bytes are unchanged.</param>
     /// <exception cref="ArgumentException"><paramref name="output"/> is too small; the state is left unchanged.</exception>
     public void HashFinal(Span<byte> output)
     {

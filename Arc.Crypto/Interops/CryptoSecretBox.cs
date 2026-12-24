@@ -3,32 +3,52 @@
 namespace Arc.Crypto;
 
 /// <summary>
-/// Helper class for crypto_secretbox functions in Libsodium, which implements secret-key authenticated encryption.<br/>
-/// Key 32bytes, Nonce 24bytes, MAC 16bytes.<br/>
-/// Encryption: XSalsa20 stream cipher, Authentication: Poly1305 MAC.
+/// Secret-key authenticated encryption with XSalsa20-Poly1305 (Libsodium crypto_secretbox).<br/>
+/// Use it for compatibility with Libsodium/NaCl, or when hardware AES may be unavailable; otherwise, prefer <see cref="Aegis256"/>.
 /// </summary>
+/// <remarks>
+/// Sizes: key 32 bytes, nonce 24 bytes, MAC 16 bytes.<br/>
+/// Output layout: MAC, then encrypted message. The nonce is not included; store or send it with the ciphertext.<br/>
+/// Use a new nonce for every message encrypted with the same key. A random nonce from <see cref="CryptoRandom.NextBytes"/> is safe at this size.<br/>
+/// The output buffer is the last parameter, unlike <see cref="Aegis256"/>, where it is the first. Associated data is not supported.<br/>
+/// All methods are thread-safe.
+/// </remarks>
+/// <example>
+/// <code>
+/// var key = new byte[CryptoSecretBox.KeySize];
+/// var nonce = new byte[CryptoSecretBox.NonceSize];
+/// CryptoSecretBox.CreateKey(key);
+/// CryptoRandom.NextBytes(nonce); // New nonce for every message.
+///
+/// var ciphertext = new byte[message.Length + CryptoSecretBox.MacSize];
+/// CryptoSecretBox.Encrypt(message, nonce, key, ciphertext);
+///
+/// var plaintext = new byte[ciphertext.Length - CryptoSecretBox.MacSize];
+/// bool valid = CryptoSecretBox.TryDecrypt(ciphertext, nonce, key, plaintext);
+/// </code>
+/// </example>
 public static class CryptoSecretBox
 {
     /// <summary>
-    /// The size of the key in bytes.
+    /// The key size in bytes (32).
     /// </summary>
     public const int KeySize = 32;
 
     /// <summary>
-    /// The size of the nonce in bytes.
+    /// The nonce size in bytes (24).
     /// </summary>
     public const int NonceSize = 24; // crypto_secretbox_xsalsa20poly1305_NONCEBYTES
 
     /// <summary>
-    /// The size of the message authentication code in bytes.
+    /// The size of the message authentication code in bytes (16). The ciphertext is this much longer than the plaintext.
     /// </summary>
     public const int MacSize = 16; // crypto_secretbox_MACBYTES = crypto_secretbox_xsalsa20poly1305_MACBYTES
 
     /// <summary>
-    /// Generates a new secret key.
+    /// Creates a random secret key.
     /// </summary>
-    /// <param name="key">A span to hold the generated key. The size must be <see cref="KeySize"/>(32 bytes).</param>
-    /// <exception cref="ArgumentOutOfRangeException">Thrown if the key span is not 32 bytes long.</exception>
+    /// <param name="key">The buffer that receives the key. The size must be <see cref="KeySize"/> (32 bytes).</param>
+    /// <exception cref="ArgumentOutOfRangeException">The size of <paramref name="key"/> is invalid.</exception>
     public static void CreateKey(Span<byte> key)
     {
         if (key.Length != KeySize)
@@ -40,13 +60,14 @@ public static class CryptoSecretBox
     }
 
     /// <summary>
-    /// Encrypts a message using the specified nonce and key.
+    /// Encrypts and authenticates a message.
     /// </summary>
-    /// <param name="plaintext">The message to encrypt.</param>
-    /// <param name="nonce24">The nonce to use for encryption. The size must be <see cref="NonceSize"/>(24 bytes).</param>
-    /// <param name="key32">The key to use for encryption. The size must be <see cref="KeySize"/>(32 bytes).</param>
-    /// <param name="ciphertext">A span to hold the encrypted message. Must be plaintext length + <see cref="MacSize"/>(16 bytes).</param>
-    /// <exception cref="ArgumentOutOfRangeException">Thrown if the nonce, key, or ciphertext span lengths are incorrect.</exception>
+    /// <param name="plaintext">The message to encrypt. It may be empty.</param>
+    /// <param name="nonce24">The nonce. The size must be <see cref="NonceSize"/> (24 bytes). Never reuse a nonce with the same key.</param>
+    /// <param name="key32">The secret key. The size must be <see cref="KeySize"/> (32 bytes).</param>
+    /// <param name="ciphertext">The output buffer: MAC (16), then the encrypted message.<br/>
+    /// The size must be exactly the plaintext length + <see cref="MacSize"/> (16 bytes). It may overlap <paramref name="plaintext"/>.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The size of a span is invalid.</exception>
     public static void Encrypt(ReadOnlySpan<byte> plaintext, ReadOnlySpan<byte> nonce24, ReadOnlySpan<byte> key32, Span<byte> ciphertext)
     {
         if (nonce24.Length != NonceSize)
@@ -68,14 +89,15 @@ public static class CryptoSecretBox
     }
 
     /// <summary>
-    /// Decrypts a ciphertext using the specified nonce and key.
+    /// Verifies and decrypts a ciphertext produced by <see cref="Encrypt"/>. Always check the return value before using the plaintext.
     /// </summary>
-    /// <param name="ciphertext">The encrypted message to decrypt. Must be at least 16 bytes long.</param>
-    /// <param name="nonce24">The nonce to use for decryption. The size must be <see cref="NonceSize"/>(24 bytes).</param>
-    /// <param name="key32">The key to use for decryption. The size must be <see cref="KeySize"/>(32 bytes).</param>
-    /// <param name="plaintext">A span to hold the decrypted message. Must be ciphertext length - <see cref="MacSize"/>(16 bytes).</param>
-    /// <exception cref="ArgumentOutOfRangeException">Thrown if the ciphertext, nonce, key, or plaintext span lengths are incorrect.</exception>
-    /// <returns><c>true</c> if decryption is successful; otherwise, <c>false</c>.</returns>
+    /// <param name="ciphertext">MAC (16), then the encrypted message. The size must be at least <see cref="MacSize"/> (16 bytes).</param>
+    /// <param name="nonce24">The nonce used for encryption. The size must be <see cref="NonceSize"/> (24 bytes).</param>
+    /// <param name="key32">The key used for encryption. The size must be <see cref="KeySize"/> (32 bytes).</param>
+    /// <param name="plaintext">The output buffer. The size must be exactly the ciphertext length - <see cref="MacSize"/> (16 bytes).
+    /// It may overlap <paramref name="ciphertext"/>. Do not use its content if the method returns <see langword="false"/>.</param>
+    /// <returns><see langword="true"/> on success; <see langword="false"/> if the key, nonce or ciphertext does not match.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The size of a span is invalid.</exception>
     public static bool TryDecrypt(ReadOnlySpan<byte> ciphertext, ReadOnlySpan<byte> nonce24, ReadOnlySpan<byte> key32, Span<byte> plaintext)
     {
         if (ciphertext.Length < MacSize)

@@ -10,11 +10,30 @@ using System.Text.Unicode;
 namespace Arc.Crypto;
 
 /// <summary>
-/// Represents a BLAKE3 cryptographic hasher.
+/// Incremental BLAKE3 with support for keyed hashing (MAC), key derivation and output of any length.
 /// </summary>
 /// <remarks>
-/// Owns unmanaged state and is not thread-safe. Dispose exactly once; never copy an initialized instance or use a copy after disposal.
+/// Create an instance with <see cref="New"/>, <see cref="NewKeyed"/> or <see cref="NewDeriveKey(string)"/>, call <see cref="Update(ReadOnlySpan{byte})"/> any number of times, then call <see cref="FinalizeHash()"/>.<br/>
+/// The instance owns native memory: dispose it exactly once. It is a struct, so do not copy an initialized instance (for example, by passing it by value); copies share the same native state.
+/// A <c>default(Blake3Hasher)</c> or disposed instance throws <see cref="NullReferenceException"/>.<br/>
+/// Finalizing does not change the state; call <see cref="Reset"/> before hashing other data. Not thread-safe.<br/>
+/// To hash data that is in memory as a whole, <see cref="Blake3"/> is simpler.
 /// </remarks>
+/// <example>
+/// <code>
+/// using var hasher = Blake3Hasher.New();
+/// hasher.Update(part1);
+/// hasher.Update(part2);
+/// var digest = new byte[Blake3.HashLength];
+/// hasher.FinalizeHash(digest);
+///
+/// // Derive a 64-byte key from high-entropy key material (not from a password).
+/// using var kdf = Blake3Hasher.NewDeriveKey("MyApp 2026-01-01 session key");
+/// kdf.Update(keyMaterial);
+/// var sessionKey = new byte[64];
+/// kdf.FinalizeHash(sessionKey);
+/// </code>
+/// </example>
 public unsafe struct Blake3Hasher : IDisposable
 {
     private const int ContextStackSize = 256;
@@ -25,26 +44,20 @@ public unsafe struct Blake3Hasher : IDisposable
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
     /// <summary>
-    /// Creates a hasher for the regular hash function.
+    /// Creates a hasher for regular hashing. The results are the same as those of <see cref="Blake3"/>.
     /// </summary>
-    /// <returns>A new hasher.</returns>
-    /// <remarks>
-    /// The returned hasher must be disposed.
-    /// </remarks>
+    /// <returns>A new hasher. Dispose it after use.</returns>
     public static Blake3Hasher New()
     {
         return new Blake3Hasher(Blake3Interops.blake3_new());
     }
 
     /// <summary>
-    /// Creates a hasher for the keyed hash function.
+    /// Creates a hasher for keyed hashing, which can be used as a message authentication code (MAC).
     /// </summary>
-    /// <param name="key">The 32-byte key.</param>
-    /// <returns>A new hasher.</returns>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="key"/> is not 32 bytes long.</exception>
-    /// <remarks>
-    /// The returned hasher must be disposed.
-    /// </remarks>
+    /// <param name="key">The secret key (exactly 32 bytes).</param>
+    /// <returns>A new hasher. Dispose it after use.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The size of <paramref name="key"/> is not 32 bytes.</exception>
     public static Blake3Hasher NewKeyed(ReadOnlySpan<byte> key)
     {
         if (key.Length != 32)
@@ -59,14 +72,14 @@ public unsafe struct Blake3Hasher : IDisposable
     }
 
     /// <summary>
-    /// Creates a hasher for the key derivation function.
+    /// Creates a hasher for key derivation. Append the secret key material with <see cref="Update(ReadOnlySpan{byte})"/>, then get the derived key with <see cref="FinalizeHash(Span{byte})"/>.
     /// </summary>
-    /// <param name="context">A public, application-specific context string, encoded as UTF-8. Supply secret key material through Update.</param>
-    /// <returns>A new hasher.</returns>
+    /// <param name="context">A public, hard-coded string that is unique to the application and purpose, such as "MyApp 2026-01-01 session key". Do not put secrets or variable data in it.</param>
+    /// <returns>A new hasher. Dispose it after use.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="context"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="context"/> contains an unpaired surrogate.</exception>
     /// <remarks>
-    /// The returned hasher must be disposed.
+    /// The key material must already have high entropy. To derive a key from a password, use <see cref="CryptoPasswordHash"/>.
     /// </remarks>
     public static Blake3Hasher NewDeriveKey(string context)
     {
@@ -98,13 +111,13 @@ public unsafe struct Blake3Hasher : IDisposable
     }
 
     /// <summary>
-    /// Creates a hasher for the key derivation function.
+    /// Creates a hasher for key derivation with a UTF-8 context. It is equivalent to <see cref="NewDeriveKey(string)"/> with the same text.
     /// </summary>
-    /// <param name="utf8Context">The UTF-8 encoded, public, application-specific context. Supply secret key material through Update.</param>
-    /// <returns>A new hasher.</returns>
+    /// <param name="utf8Context">The context as UTF-8 bytes: public, hard-coded, and unique to the application and purpose. Do not put secrets or variable data in it.</param>
+    /// <returns>A new hasher. Dispose it after use.</returns>
     /// <exception cref="ArgumentException"><paramref name="utf8Context"/> is not valid UTF-8.</exception>
     /// <remarks>
-    /// The returned hasher must be disposed.
+    /// The key material must already have high entropy. To derive a key from a password, use <see cref="CryptoPasswordHash"/>.
     /// </remarks>
     public static Blake3Hasher NewDeriveKey(ReadOnlySpan<byte> utf8Context)
     {
@@ -137,7 +150,7 @@ public unsafe struct Blake3Hasher : IDisposable
     }
 
     /// <summary>
-    /// Releases the native hasher state. Calling it again on the same instance has no effect.
+    /// Releases the native state. Calling it again on the same instance has no effect, but disposing a copy releases the same memory twice.
     /// </summary>
     public void Dispose()
     {
@@ -150,7 +163,7 @@ public unsafe struct Blake3Hasher : IDisposable
     }
 
     /// <summary>
-    /// Resets the hasher to its initial state, keeping the key or derivation context it was created with.
+    /// Discards the appended data, so that the instance can hash other data. The key or derivation context is kept.
     /// </summary>
     /// <exception cref="NullReferenceException">The hasher is uninitialized or disposed.</exception>
     public void Reset()
@@ -164,13 +177,12 @@ public unsafe struct Blake3Hasher : IDisposable
     }
 
     /// <summary>
-    /// Adds input bytes to the hash state. Can be called any number of times.
+    /// Appends data to the hash. It can be called any number of times.
     /// </summary>
-    /// <param name="data">The input bytes.</param>
+    /// <param name="data">The data to append. It may be empty.</param>
     /// <exception cref="NullReferenceException">The hasher is uninitialized or disposed.</exception>
     /// <remarks>
-    /// Runs on the calling thread; see <see cref="UpdateParallel(ReadOnlySpan{byte})"/> for multi-threading.<br/>
-    /// SIMD parallelism is limited by the input size; 16 KiB or more per call can use every supported instruction set.
+    /// Runs on the calling thread. For best speed, append at least 16 KiB per call. For very large data, see <see cref="UpdateParallel(ReadOnlySpan{byte})"/>.
     /// </remarks>
     public void Update(scoped ReadOnlySpan<byte> data)
     {
@@ -186,13 +198,13 @@ public unsafe struct Blake3Hasher : IDisposable
     }
 
     /// <summary>
-    /// Adds the raw memory of <paramref name="data"/> to the hash state. Can be called any number of times.
+    /// Appends the raw memory of <paramref name="data"/> to the hash. It can be called any number of times.
     /// </summary>
     /// <typeparam name="T">The unmanaged element type.</typeparam>
-    /// <param name="data">The input elements.</param>
+    /// <param name="data">The elements to append.</param>
     /// <exception cref="NullReferenceException">The hasher is uninitialized or disposed.</exception>
     /// <remarks>
-    /// The hash depends on the native byte order and on any padding bytes in <typeparamref name="T"/>.
+    /// The hash depends on the native byte order and on any padding bytes in <typeparamref name="T"/>, so it may differ between platforms.
     /// </remarks>
     public void Update<T>(scoped ReadOnlySpan<T> data)
         where T : unmanaged
@@ -209,12 +221,12 @@ public unsafe struct Blake3Hasher : IDisposable
     }
 
     /// <summary>
-    /// Adds input bytes to the hash state like <see cref="Update(ReadOnlySpan{byte})"/>, but may use multiple threads.
+    /// Appends data to the hash like <see cref="Update(ReadOnlySpan{byte})"/>, but may use multiple threads. The result is the same.
     /// </summary>
-    /// <param name="data">The input bytes.</param>
+    /// <param name="data">The data to append. It may be empty.</param>
     /// <exception cref="NullReferenceException">The hasher is uninitialized or disposed.</exception>
     /// <remarks>
-    /// Only very large inputs benefit; on x86-64 there is usually no gain below 128 KiB.
+    /// Only large inputs benefit; on x86-64, there is usually no gain below 128 KiB per call.
     /// </remarks>
     public void UpdateParallel(scoped ReadOnlySpan<byte> data)
     {
@@ -235,13 +247,13 @@ public unsafe struct Blake3Hasher : IDisposable
     }
 
     /// <summary>
-    /// Adds the raw memory of <paramref name="data"/> to the hash state like <see cref="Update{T}(ReadOnlySpan{T})"/>, but may use multiple threads.
+    /// Appends the raw memory of <paramref name="data"/> to the hash like <see cref="Update{T}(ReadOnlySpan{T})"/>, but may use multiple threads. The result is the same.
     /// </summary>
     /// <typeparam name="T">The unmanaged element type.</typeparam>
-    /// <param name="data">The input elements.</param>
+    /// <param name="data">The elements to append.</param>
     /// <exception cref="NullReferenceException">The hasher is uninitialized or disposed.</exception>
     /// <remarks>
-    /// Only very large inputs benefit; on x86-64 there is usually no gain below 128 KiB.
+    /// Only large inputs benefit; on x86-64, there is usually no gain below 128 KiB per call.
     /// </remarks>
     public void UpdateParallel<T>(scoped ReadOnlySpan<T> data)
         where T : unmanaged
@@ -264,12 +276,12 @@ public unsafe struct Blake3Hasher : IDisposable
     }
 
     /// <summary>
-    /// Returns the 32-byte hash of the input so far.
+    /// Returns the 32-byte hash of the data appended so far.
     /// </summary>
-    /// <returns>The 256-bit hash.</returns>
+    /// <returns>A <see cref="Struct256"/> (from Arc.Collections, namespace <c>Arc</c>) that contains the digest bytes.</returns>
     /// <exception cref="NullReferenceException">The hasher is uninitialized or disposed.</exception>
     /// <remarks>
-    /// The state is not changed: calling it again gives the same result, and more input can be added afterward.
+    /// The state is not changed: more data can be appended afterward, and calling it again gives the same result.
     /// </remarks>
     [SkipLocalsInit]
     public Struct256 FinalizeHash()
@@ -285,12 +297,12 @@ public unsafe struct Blake3Hasher : IDisposable
     }
 
     /// <summary>
-    /// Fills <paramref name="output"/> with the extendable output (XOF) of the input so far.
+    /// Writes the hash of the data appended so far to <paramref name="output"/>. Any output length is supported (extendable output).
     /// </summary>
-    /// <param name="output">The buffer to fill. Any length is allowed; the first 32 bytes equal <see cref="FinalizeHash()"/>, and an empty span is ignored.</param>
+    /// <param name="output">The buffer to fill completely. Use 32 bytes for a regular digest. Longer output starts with the same 32 bytes. An empty span is ignored.</param>
     /// <exception cref="NullReferenceException">The hasher is uninitialized or disposed.</exception>
     /// <remarks>
-    /// The state is not changed: calling it again gives the same result, and more input can be added afterward.
+    /// The state is not changed: more data can be appended afterward, and calling it again gives the same result.
     /// </remarks>
     public void FinalizeHash(scoped Span<byte> output)
     {

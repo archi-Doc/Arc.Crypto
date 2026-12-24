@@ -9,10 +9,13 @@ using System.Security.Cryptography;
 namespace Arc.Crypto;
 
 /// <summary>
-/// Represents a pseudo-random number generator based on xoroshiro128**.<br/>
-/// This class is NOT thread-safe.<br/>
-/// Consider using a <see langword="lock"/> statement or <see cref="RandomVault"/> in multi-threaded applications.
+/// The xoroshiro128** pseudo-random number generator. It has a smaller state (16 bytes) than <see cref="Xoshiro256StarStar"/>, which is the recommended generator.
 /// </summary>
+/// <remarks>
+/// Not cryptographically secure; use <see cref="RandomVault.Default"/> for secrets.<br/>
+/// Not thread-safe; use one instance per thread, or wrap it in a <see cref="RandomVault"/>.<br/>
+/// The same seed always gives the same sequence. The constructor without a seed uses a random seed.
+/// </remarks>
 public class Xoroshiro128StarStar : RandomUInt64Base
 {
     // xoroshiro128** is based on the algorithm from https://prng.di.unimi.it/xoroshiro128starstar.c:
@@ -26,11 +29,11 @@ public class Xoroshiro128StarStar : RandomUInt64Base
     // See<http://creativecommons.org/publicdomain/zero/1.0/>.
 
     /// <summary>
-    /// Derives a xoroshiro128** state from a seed using SplitMix64, guaranteeing a non-zero state.
+    /// Low-level: expands a seed into a xoroshiro128** state with SplitMix64. The state is never all zeros.
     /// </summary>
-    /// <param name="seed">The seed value.</param>
-    /// <param name="state0">When this method returns, contains the first state word.</param>
-    /// <param name="state1">When this method returns, contains the second state word.</param>
+    /// <param name="seed">The seed. Any value is valid.</param>
+    /// <param name="state0">Receives the first state word.</param>
+    /// <param name="state1">Receives the second state word.</param>
     public static void InitializeState(ulong seed, out ulong state0, out ulong state1)
     {
         do
@@ -42,11 +45,11 @@ public class Xoroshiro128StarStar : RandomUInt64Base
     }
 
     /// <summary>
-    /// Advances a xoroshiro128** state and returns the generated value.
+    /// Low-level: advances a xoroshiro128** state held by the caller and returns the generated value. For normal use, create an instance.
     /// </summary>
-    /// <param name="state0">The first state word.</param>
+    /// <param name="state0">The first state word. The two words must not both be zero.</param>
     /// <param name="state1">The second state word.</param>
-    /// <returns>A random 64-bit unsigned integer.</returns>
+    /// <returns>A pseudo-random 64-bit unsigned integer.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static ulong NextState(ref ulong state0, ref ulong state1)
     {
@@ -66,8 +69,7 @@ public class Xoroshiro128StarStar : RandomUInt64Base
     private ulong ss1;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="Xoroshiro128StarStar"/> class.<br/>
-    /// The generator is initialized by random seeds (<see cref="RandomNumberGenerator"/>).
+    /// Initializes a new instance of the <see cref="Xoroshiro128StarStar"/> class with a random seed from <see cref="RandomNumberGenerator"/>.
     /// </summary>
     public Xoroshiro128StarStar()
     {
@@ -75,16 +77,16 @@ public class Xoroshiro128StarStar : RandomUInt64Base
     }
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="Xoroshiro128StarStar"/> class with the specified seed.
+    /// Initializes a new instance of the <see cref="Xoroshiro128StarStar"/> class with the specified seed. The same seed always gives the same sequence.
     /// </summary>
-    /// <param name="seed">The seed value, expanded into the state with <see cref="RandomUInt64Base.SplitMix64(ref ulong)"/>.</param>
+    /// <param name="seed">The seed. Any value is valid, including 0.</param>
     public Xoroshiro128StarStar(ulong seed)
     {
         this.Reset(seed);
     }
 
     /// <summary>
-    /// Resets the state with random seeds from <see cref="RandomNumberGenerator"/>.
+    /// Restarts the generator with a random seed from <see cref="RandomNumberGenerator"/>.
     /// </summary>
     public void Reset()
     {
@@ -101,9 +103,9 @@ public class Xoroshiro128StarStar : RandomUInt64Base
     }
 
     /// <summary>
-    /// Resets the state with the specified seed.
+    /// Restarts the generator with the specified seed, as if it had just been created with it.
     /// </summary>
-    /// <param name="seed">The seed value, expanded into the state with <see cref="RandomUInt64Base.SplitMix64(ref ulong)"/>.</param>
+    /// <param name="seed">The seed. Any value is valid, including 0.</param>
     public void Reset(ulong seed)
     {
         InitializeState(seed, out this.ss0, out this.ss1);

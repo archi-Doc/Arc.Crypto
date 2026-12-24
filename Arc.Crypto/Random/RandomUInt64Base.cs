@@ -7,16 +7,30 @@ using System.Runtime.CompilerServices;
 namespace Arc.Crypto;
 
 /// <summary>
-/// Base class for random number generators that produce 64-bit unsigned integers.<br/>
-/// Derived classes only need to implement <see cref="NextUInt64"/>; every other method is built on it.
+/// Base class of the random number generators <see cref="Xoshiro256StarStar"/>, <see cref="Xoroshiro128StarStar"/>, <see cref="Xorshift"/> and <see cref="MersenneTwister"/>, and of <see cref="RandomVault"/>.<br/>
+/// It provides integers, floating-point numbers and bytes on top of <see cref="NextUInt64"/>, the only method a derived class must implement.
 /// </summary>
+/// <remarks>
+/// The generators are not cryptographically secure and not thread-safe. <see cref="RandomVault"/> is thread-safe, and secure except for <see cref="RandomVault.Xoshiro"/>.<br/>
+/// Upper bounds are exclusive, and bounded integers have no modulo bias.
+/// </remarks>
+/// <example>
+/// <code>
+/// var random = new Xoshiro256StarStar();
+/// int dice = random.NextInt32(1, 7); // 1 to 6.
+/// double fraction = random.NextDouble(); // [0, 1)
+///
+/// // Thread-safe and cryptographically secure.
+/// int code = RandomVault.Default.NextInt32(1_000_000); // 0 to 999999.
+/// </code>
+/// </example>
 public abstract class RandomUInt64Base
 {
     /// <summary>
-    /// Returns the ceiling of the base-2 logarithm, or zero for values zero and one.
+    /// Returns the base-2 logarithm of <paramref name="value"/>, rounded up. Zero and one give 0.
     /// </summary>
     /// <param name="value">The value to measure.</param>
-    /// <returns>The number of bits needed to represent values below <paramref name="value"/>.</returns>
+    /// <returns>The number of bits needed to represent every integer below <paramref name="value"/>, from 0 to 64.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int Log2Ceiling(ulong value)
     {
@@ -24,11 +38,10 @@ public abstract class RandomUInt64Base
     }
 
     /// <summary>
-    /// Advances a SplitMix64 state and returns the generated value.<br/>
-    /// It is typically used to expand a single seed into the state of another generator.
+    /// Advances a SplitMix64 state and returns the generated value. It is typically used to expand one seed into the state of another generator.
     /// </summary>
-    /// <param name="state">The state to advance.</param>
-    /// <returns>A random 64-bit unsigned integer.</returns>
+    /// <param name="state">The state to advance. Any value is valid.</param>
+    /// <returns>A pseudo-random 64-bit unsigned integer.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static ulong SplitMix64(ref ulong state)
     {
@@ -39,52 +52,45 @@ public abstract class RandomUInt64Base
     }
 
     /// <summary>
-    /// [0, 2^64-1]<br/>
-    /// Returns a random integer.
+    /// Returns a random integer in [0, 2^64-1].
     /// </summary>
-    /// <returns>A 64-bit unsigned integer [0, 2^64-1].</returns>
+    /// <returns>A 64-bit unsigned integer; every value is possible.</returns>
     public abstract ulong NextUInt64();
 
     /// <summary>
-    /// [0, <see cref="long.MaxValue"/>]<br/>
-    /// Returns a random integer.
+    /// Returns a non-negative random integer in [0, <see cref="long.MaxValue"/>].
     /// </summary>
-    /// <returns>A 64-bit signed integer [0, long.MaxValue].</returns>
+    /// <returns>A non-negative 64-bit signed integer, including <see cref="long.MaxValue"/>.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public long NextInt63() => (long)(this.NextUInt64() >> 1);
 
     /// <summary>
-    /// [0, 2^32-1]<br/>
-    /// Returns a random integer.
+    /// Returns a random integer in [0, 2^32-1].
     /// </summary>
-    /// <returns>A 32-bit unsigned integer [0, 2^32-1].</returns>
+    /// <returns>A 32-bit unsigned integer; every value is possible.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public uint NextUInt32() => (uint)(this.NextUInt64() >> 32);
 
     /// <summary>
-    /// [int.MinValue, int.MaxValue]<br/>
-    /// Returns a random integer.
+    /// Returns a random integer in [<see cref="int.MinValue"/>, <see cref="int.MaxValue"/>]. It can be negative, unlike <see cref="System.Random.Next()"/>; for non-negative values, use <see cref="NextInt31"/>.
     /// </summary>
-    /// <returns>A 32-bit signed integer [int.MinValue, int.MaxValue].</returns>
+    /// <returns>A 32-bit signed integer; every value is possible.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public int NextInt32() => unchecked((int)(this.NextUInt64() >> 32));
 
     /// <summary>
-    /// [0, int.MaxValue]<br/>
-    /// Returns a random integer.
+    /// Returns a non-negative random integer in [0, <see cref="int.MaxValue"/>].
     /// </summary>
-    /// <returns>A 32-bit signed integer [0, int.MaxValue].</returns>
+    /// <returns>A non-negative 32-bit signed integer, including <see cref="int.MaxValue"/>.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public int NextInt31() => (int)(this.NextUInt64() >> 33);
 
     /// <summary>
-    /// [0, maxValue)<br/>
-    /// Returns a random integer.
+    /// Returns a random integer in [0, <paramref name="maxValue"/>).
     /// </summary>
-    /// <param name="maxValue">The exclusive upper bound of the random number to be generated.<br/>
-    /// maxValue must be greater than or equal to 0.</param>
-    /// <returns>A value in [0, maxValue), or zero when maxValue is zero.</returns>
-    /// <exception cref="ArgumentOutOfRangeException">The upper bound is negative.</exception>
+    /// <param name="maxValue">The exclusive upper bound. It must not be negative.</param>
+    /// <returns>A value from 0 to <paramref name="maxValue"/> - 1, or 0 if <paramref name="maxValue"/> is 0.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxValue"/> is negative.</exception>
     public int NextInt32(int maxValue)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(maxValue);
@@ -105,14 +111,12 @@ public abstract class RandomUInt64Base
     }
 
     /// <summary>
-    /// [minValue, maxValue)<br/>
-    /// Returns a random integer.
+    /// Returns a random integer in [<paramref name="minValue"/>, <paramref name="maxValue"/>).
     /// </summary>
-    /// <param name="minValue">The inclusive lower bound of the random number returned.</param>
-    /// <param name="maxValue">The exclusive upper bound of the random number returned.<br/>
-    /// maxValue must be greater than or equal to minValue.</param>
-    /// <returns>A value in [minValue, maxValue), or minValue when the bounds are equal.</returns>
-    /// <exception cref="ArgumentOutOfRangeException">The upper bound is less than the lower bound.</exception>
+    /// <param name="minValue">The inclusive lower bound. It may be negative.</param>
+    /// <param name="maxValue">The exclusive upper bound. It must not be less than <paramref name="minValue"/>.</param>
+    /// <returns>A value from <paramref name="minValue"/> to <paramref name="maxValue"/> - 1, or <paramref name="minValue"/> if the bounds are equal.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxValue"/> is less than <paramref name="minValue"/>.</exception>
     public int NextInt32(int minValue, int maxValue)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(maxValue, minValue);
@@ -135,21 +139,18 @@ public abstract class RandomUInt64Base
     }
 
     /// <summary>
-    /// [long.MinValue, long.MaxValue]<br/>
-    /// Returns a random integer.
+    /// Returns a random integer in [<see cref="long.MinValue"/>, <see cref="long.MaxValue"/>]. It can be negative; for non-negative values, use <see cref="NextInt63"/>.
     /// </summary>
-    /// <returns>A 64-bit signed integer [long.MinValue, long.MaxValue].</returns>
+    /// <returns>A 64-bit signed integer; every value is possible.</returns>
     public long NextInt64()
         => (long)this.NextUInt64();
 
     /// <summary>
-    /// [0, maxValue)<br/>
-    /// Returns a random integer.
+    /// Returns a random integer in [0, <paramref name="maxValue"/>).
     /// </summary>
-    /// <param name="maxValue">The exclusive upper bound of the random number to be generated.<br/>
-    /// maxValue must be greater than or equal to 0.</param>
-    /// <returns>A value in [0, maxValue), or zero when maxValue is zero.</returns>
-    /// <exception cref="ArgumentOutOfRangeException">The upper bound is negative.</exception>
+    /// <param name="maxValue">The exclusive upper bound. It must not be negative.</param>
+    /// <returns>A value from 0 to <paramref name="maxValue"/> - 1, or 0 if <paramref name="maxValue"/> is 0.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxValue"/> is negative.</exception>
     public long NextInt64(long maxValue)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(maxValue);
@@ -170,14 +171,12 @@ public abstract class RandomUInt64Base
     }
 
     /// <summary>
-    /// [minValue, maxValue)<br/>
-    /// Returns a random integer.
+    /// Returns a random integer in [<paramref name="minValue"/>, <paramref name="maxValue"/>).
     /// </summary>
-    /// <param name="minValue">The inclusive lower bound of the random number returned.</param>
-    /// <param name="maxValue">The exclusive upper bound of the random number returned.<br/>
-    /// maxValue must be greater than or equal to minValue.</param>
-    /// <returns>A value in [minValue, maxValue), or minValue when the bounds are equal.</returns>
-    /// <exception cref="ArgumentOutOfRangeException">The upper bound is less than the lower bound.</exception>
+    /// <param name="minValue">The inclusive lower bound. It may be negative.</param>
+    /// <param name="maxValue">The exclusive upper bound. It must not be less than <paramref name="minValue"/>.</param>
+    /// <returns>A value from <paramref name="minValue"/> to <paramref name="maxValue"/> - 1, or <paramref name="minValue"/> if the bounds are equal.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxValue"/> is less than <paramref name="minValue"/>.</exception>
     public long NextInt64(long minValue, long maxValue)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(maxValue, minValue);
@@ -200,42 +199,40 @@ public abstract class RandomUInt64Base
     }
 
     /// <summary>
-    /// [0,1)<br/>
-    /// Returns a random floating-point number that is greater than or equal to 0.0, and less than 1.0.
+    /// Returns a random floating-point number in [0, 1).
     /// </summary>
-    /// <returns>A double-precision floating point number that is greater than or equal to 0.0, and less than 1.0.</returns>
+    /// <returns>A double-precision number that is at least 0.0 and less than 1.0.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public double NextDouble() => (this.NextUInt64() >> 11) * (1.0 / 9007199254740992.0);
 
     /// <summary>
-    /// [0,1]<br/>
-    /// Returns a random floating-point number that is greater than or equal to 0.0, and less than or equal to 1.0.
+    /// Returns a random floating-point number in [0, 1].
     /// </summary>
-    /// <returns>A double-precision floating-point number that is greater than or equal to 0.0, and less than or equal to 1.0.</returns>
+    /// <returns>A double-precision number that is at least 0.0 and at most 1.0.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public double NextDoubleInclusive() => (this.NextUInt64() >> 11) * (1.0 / 9007199254740991.0);
 
     /// <summary>
-    /// (0,1)<br/>
-    /// Returns a random floating-point number that is greater than 0.0, and less than 1.0.
+    /// Returns a random floating-point number in (0, 1). Use it when zero is not allowed, such as before taking a logarithm.
     /// </summary>
-    /// <returns>A double-precision floating-point number that is greater than 0.0, and less than 1.0.</returns>
+    /// <returns>A double-precision number that is greater than 0.0 and less than 1.0.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public double NextDoubleExclusive() => ((this.NextUInt64() >> 12) + 0.5) * (1.0 / 4503599627370496.0);
 
     /// <summary>
-    /// [0,1)<br/>
-    /// Returns a random floating-point number that is greater than or equal to 0.0, and less than 1.0.
+    /// Returns a random floating-point number in [0, 1).
     /// </summary>
-    /// <returns>A single-precision floating point number that is greater than or equal to 0.0, and less than 1.0.</returns>
+    /// <returns>A single-precision number that is at least 0.0 and less than 1.0.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float NextSingle() => (this.NextUInt64() >> 40) * (1.0f / 16777216.0f);
 
     /// <summary>
-    /// Fills the elements of a specified span of bytes with random numbers.<br/>
-    /// The default implementation writes successive <see cref="NextUInt64"/> values in native byte order; a partial final word consumes a whole value.
+    /// Fills the span with random bytes.
     /// </summary>
-    /// <param name="destination">The span to fill with random numbers.</param>
+    /// <remarks>
+    /// The default implementation writes successive <see cref="NextUInt64"/> values in native byte order. If the length is not a multiple of 8, the last bytes use up a whole value.
+    /// </remarks>
+    /// <param name="destination">The span to fill. It may be empty.</param>
     public unsafe virtual void NextBytes(Span<byte> destination)
     {
         var remaining = destination.Length;
