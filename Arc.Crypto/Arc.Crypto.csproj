@@ -14,6 +14,7 @@
     <Product>Arc.Crypto</Product>
     <Description>Arc.Crypto is a library equipped with various features related to cryptography.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageProjectUrl>https://github.com/archi-Doc/Arc.Crypto</PackageProjectUrl>
     <RepositoryUrl>https://github.com/archi-Doc/Arc.Crypto</RepositoryUrl>
   </PropertyGroup>
@@ -27,6 +28,11 @@
         software path can be cross-checked against the hardware path on a machine where only
         the hardware path would otherwise ever run.-->
     <InternalsVisibleTo Include="Test" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Shown on nuget.org, where relative links do not work: use absolute URLs in README.md. -->
+    <None Include="..\README.md" Pack="true" PackagePath="\" Visible="false" />
   </ItemGroup>
 
   <ItemGroup>

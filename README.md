@@ -426,12 +426,12 @@ Benchmarks use BenchmarkDotNet:
 dotnet run --project Benchmark/Benchmark.csproj -c Release -- --filter '*HashBenchmark*'
 ```
 
-[doc/BenchmarkResults.md](doc/BenchmarkResults.md) and [HashBenchmark.md](HashBenchmark.md) contain historical results from older hardware and implementations.
+[doc/BenchmarkResults.md](https://github.com/archi-Doc/Arc.Crypto/blob/main/doc/BenchmarkResults.md) and [HashBenchmark.md](https://github.com/archi-Doc/Arc.Crypto/blob/main/HashBenchmark.md) contain historical results from older hardware and implementations.
 
 ### Migration
 
-Some public names changed in earlier versions to follow the .NET naming guidelines (for example, `Base64` became `FastBase64`). See [Arc.Crypto Name Changes](doc/Arc.Crypto%20Name%20Changes.md) for the complete list.
+Some public names changed in earlier versions to follow the .NET naming guidelines (for example, `Base64` became `FastBase64`). See [Arc.Crypto Name Changes](https://github.com/archi-Doc/Arc.Crypto/blob/main/doc/Arc.Crypto%20Name%20Changes.md) for the complete list.
 
 ### License
 
-[MIT License](LICENSE)
+[MIT License](https://github.com/archi-Doc/Arc.Crypto/blob/main/LICENSE)
